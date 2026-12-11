@@ -32,7 +32,7 @@ export function useRoutenPlan(f: Fahrt, vorschau?: { id: string; pos: LatLng } |
   useEffect(() => {
     if (!sz) return;
     let ab = false;
-    planeRoute(be.routing, sz.start, sz.ende, halte).then((p) => !ab && setPlan(p), () => !ab && setPlan(null));
+    planeRoute(be.routing, sz.weg, halte).then((p) => !ab && setPlan(p), () => !ab && setPlan(null));
     return () => {
       ab = true;
     };
@@ -53,7 +53,7 @@ export function RoutenAnsicht({ f, vorschau, vorschauName }: { f: Fahrt; vorscha
   });
   return (
     <div className="stapel" style={{ gap: 8 }}>
-      <RoutenKarte routing={be.routing} start={sz.start} ende={sz.ende} halte={halte} />
+      <RoutenKarte routing={be.routing} weg={sz.weg} reihenfolge={plan?.weg ?? null} halte={halte} />
       {plan && (
         <div className="klein">
           <div className="reihe" style={{ gap: 14 }}>

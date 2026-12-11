@@ -16,8 +16,8 @@ export interface KartenHalt {
 
 interface Props {
   routing: Routing;
-  start: LatLng;
-  ende: LatLng;
+  weg: LatLng[]; // normale Strecke: Schule, Wegpunkte, Zuhause
+  reihenfolge: LatLng[] | null; // geplante Strecke mit allen Halten (aus dem Routenplan)
   halte: KartenHalt[]; // in optimierter Reihenfolge
   hoehe?: number;
 }
@@ -27,13 +27,13 @@ const HAUS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-export function RoutenKarte({ routing, start, ende, halte, hoehe = 230 }: Props) {
+export function RoutenKarte({ routing, weg, reihenfolge, halte, hoehe = 230 }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const karte = useRef<import('leaflet').Map | null>(null);
   const ebene = useRef<import('leaflet').LayerGroup | null>(null);
   const [sichtbar, setSichtbar] = useState(false);
   const [fehler, setFehler] = useState(false);
-  const schluessel = JSON.stringify([start, ende, halte.map((h) => [h.id, h.pos, h.bild, h.vorschau])]);
+  const schluessel = JSON.stringify([weg, reihenfolge, halte.map((h) => [h.id, h.pos, h.bild, h.vorschau])]);
 
   // Erst laden, wenn die Karte ins Bild scrollt (schnellere Fahrtenübersicht)
   useEffect(() => {
@@ -59,11 +59,12 @@ export function RoutenKarte({ routing, start, ende, halte, hoehe = 230 }: Props)
       }
       const k = karte.current;
       const g = ebene.current!;
-      const daten = JSON.parse(schluessel) as [LatLng, LatLng, [string, LatLng, string | null, boolean | undefined][]];
-      const [s, e] = daten;
-      const punkte = [s, ...halte.map((h) => h.pos), e];
+      const [w, folge] = JSON.parse(schluessel) as [LatLng[], LatLng[] | null];
+      const s = w[0];
+      const e = w[w.length - 1];
+      const punkte = folge ?? [s, ...halte.map((h) => h.pos), e];
       try {
-        const [basis, aktuell] = await Promise.all([routing.route([s, e]), halte.length ? routing.route(punkte) : Promise.resolve(null)]);
+        const [basis, aktuell] = await Promise.all([routing.route(w), halte.length ? routing.route(punkte) : Promise.resolve(null)]);
         if (abbruch) return;
         g.clearLayers();
         L.polyline(basis.geometrie, { color: '#8a8c92', weight: 6, opacity: 0.7, lineCap: 'round' }).addTo(g);

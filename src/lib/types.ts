@@ -82,6 +82,7 @@ export interface Einstellungen {
   kurzfristig_grenze_min: number;
   abfahrt_puffer_min: number;
   plaetze_gesamt: number;
+  wegpunkte?: Ort[] | null; // normale Strecke Schule → Zuhause führt über diese Punkte (in Fahrtrichtung)
 }
 
 export interface Fahrt {

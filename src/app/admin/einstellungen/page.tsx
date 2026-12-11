@@ -158,6 +158,44 @@ function Stundenplan() {
   );
 }
 
+/** Wegpunkte legen die normale Strecke fest (z. B. „über Pasching und Oftering“). */
+function Wegpunkte({ liste, setzen }: { liste: Ort[]; setzen: (l: Ort[]) => void }) {
+  const [neu, setNeu] = useState(0);
+  return (
+    <div className="feld">
+      <span>
+        Meine Strecke führt über <span className="hilfe">(Wegpunkte in Fahrtrichtung, freiwillig)</span>
+      </span>
+      {liste.map((w, i) => (
+        <div key={`${w.lat},${w.lng},${i}`} className="reihe" style={{ gap: 6 }}>
+          <span className="klein" style={{ flex: 1 }}>
+            {i + 1}. {w.label}
+          </span>
+          <button type="button" className="knopf leer klein" disabled={i === 0} aria-label="Nach oben" onClick={() => setzen(liste.map((x, j) => (j === i - 1 ? liste[i] : j === i ? liste[i - 1] : x)))}>
+            ↑
+          </button>
+          <button type="button" className="knopf leer klein" aria-label={`${w.label} entfernen`} onClick={() => setzen(liste.filter((_, j) => j !== i))}>
+            Entfernen
+          </button>
+        </div>
+      ))}
+      {liste.length < 3 && (
+        <AdressSuche
+          key={neu}
+          wert={null}
+          aendern={(o) => {
+            if (!o) return;
+            setzen([...liste, o]);
+            setNeu((n) => n + 1);
+          }}
+          platzhalter="Ort hinzufügen, z. B. Oftering"
+        />
+      )}
+      <span className="klein leise">Ohne Wegpunkte nimmt der Routendienst die schnellste Strecke. Mitfahrer-Ziele werden passend dazwischen eingeplant.</span>
+    </div>
+  );
+}
+
 export default function EinstellungenSeite() {
   const { be, aktion, neuLaden } = useApp();
   const snap = useSnap();
@@ -202,6 +240,7 @@ export default function EinstellungenSeite() {
           Meine Heimadresse (Ende jeder Fahrt)
           <AdressSuche wert={ort(e.heimadresse, e.heim_lat, e.heim_lng)} aendern={(o) => setOrt('heim', 'heimadresse', o)} />
         </label>
+        <Wegpunkte liste={e.wegpunkte ?? []} setzen={(l) => set('wegpunkte', l)} />
         <label className="feld">
           Treffpunkt
           <input type="text" value={e.treffpunkt} onChange={(x) => set('treffpunkt', x.target.value)} maxLength={100} />

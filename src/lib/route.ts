@@ -23,6 +23,7 @@ export interface RoutenPlan {
   umwegKm: number;
   umwegMin: number;
   halte: HaltErgebnis[];
+  weg: LatLng[]; // alle Punkte in Fahrreihenfolge (Schule, Wegpunkte, Halte, Zuhause)
   geschaetzt: boolean;
 }
 
@@ -38,66 +39,86 @@ function permutationen<T>(xs: T[]): T[][] {
   return xs.flatMap((x, i) => permutationen([...xs.slice(0, i), ...xs.slice(i + 1)]).map((r) => [x, ...r]));
 }
 
-export async function planeRoute(routing: Routing, start: LatLng, ende: LatLng, halte: Halt[]): Promise<RoutenPlan> {
-  const punkte = [start, ...halte.map((h) => h.pos), ende];
+/**
+ * Plant die Route. `weg` ist die normale Strecke des Fahrers: [Schule, Wegpunkte …, Zuhause].
+ * Wegpunkte werden immer in ihrer Reihenfolge angefahren; die Halte der Mitfahrer werden
+ * an der günstigsten Stelle dazwischen eingefügt.
+ */
+export async function planeRoute(routing: Routing, weg: LatLng[], halte: Halt[]): Promise<RoutenPlan> {
+  const k = weg.length - 2; // Anzahl Wegpunkte
+  const punkte = [...weg.slice(0, -1), ...halte.map((h) => h.pos), weg[weg.length - 1]];
   const m = await routing.matrix(punkte);
   const E = punkte.length - 1;
-  const basis = { km: m.km[0][E], min: m.min[0][E] };
+  const via = Array.from({ length: k }, (_, i) => i + 1); // Indizes der Wegpunkte
+  const stopp = halte.map((_, j) => k + 1 + j); // Indizes der Halte
+  const summe = (folge: number[], mat: number[][]) => folge.slice(1).reduce((x, i, n) => x + mat[folge[n]][i], 0);
+  const basisFolge = [0, ...via, E];
+  const basis = { km: summe(basisFolge, m.km), min: summe(basisFolge, m.min) };
   if (!halte.length) {
-    return { basis, gesamt: basis, umwegKm: 0, umwegMin: 0, halte: [], geschaetzt: !!m.geschaetzt };
+    return { basis, gesamt: basis, umwegKm: 0, umwegMin: 0, halte: [], weg: [...weg], geschaetzt: !!m.geschaetzt };
   }
 
-  // Beste Reihenfolge (bei max. 4 Halten reicht Ausprobieren aller Reihenfolgen)
+  // Beste Reihenfolge: alle Reihenfolgen ausprobieren, bei denen die Wegpunkte ihre Reihenfolge behalten
   let beste: number[] = [];
   let besteKm = Infinity;
   let besteMin = Infinity;
-  for (const p of permutationen(halte.map((_, i) => i + 1))) {
-    let k = 0;
-    let t = 0;
-    let vorher = 0;
-    for (const i of [...p, E]) {
-      k += m.km[vorher][i];
-      t += m.min[vorher][i];
-      vorher = i;
-    }
-    if (k < besteKm - 0.01 || (Math.abs(k - besteKm) <= 0.01 && t < besteMin)) {
+  for (const p of permutationen([...via, ...stopp])) {
+    const vs = p.filter((i) => i <= k);
+    if (vs.some((v, n) => v !== via[n])) continue;
+    const folge = [0, ...p, E];
+    const km = summe(folge, m.km);
+    const min = summe(folge, m.min);
+    if (km < besteKm - 0.01 || (Math.abs(km - besteKm) <= 0.01 && min < besteMin)) {
       beste = p;
-      besteKm = k;
-      besteMin = t;
+      besteKm = km;
+      besteMin = min;
     }
   }
 
-  const einzel = halte.map((_, j) => {
-    const i = j + 1;
-    return {
-      km: nullen(Math.max(0, m.km[0][i] + m.km[i][E] - basis.km)),
-      min: Math.max(0, m.min[0][i] + m.min[i][E] - basis.min),
-    };
+  // Einzelumweg: günstigstes Einfügen nur dieses Ziels in die normale Strecke
+  const einzel = stopp.map((i) => {
+    let bestK = Infinity;
+    let bestM = 0;
+    for (let n = 0; n < basisFolge.length - 1; n++) {
+      const a = basisFolge[n];
+      const b = basisFolge[n + 1];
+      const dk = m.km[a][i] + m.km[i][b] - m.km[a][b];
+      if (dk < bestK) {
+        bestK = dk;
+        bestM = m.min[a][i] + m.min[i][b] - m.min[a][b];
+      }
+    }
+    return { km: nullen(Math.max(0, bestK)), min: Math.max(0, bestM) };
   });
   const umwegKm = nullen(Math.max(0, besteKm - basis.km));
   const umwegMin = umwegKm === 0 ? 0 : Math.max(0, besteMin + HALTEZEIT_MIN * halte.length - basis.min);
-  const summeKm = einzel.reduce((s, e) => s + e.km, 0);
-  const summeMin = einzel.reduce((s, e) => s + e.min, 0);
+  const summeKm = einzel.reduce((x, e) => x + e.km, 0);
+  const summeMin = einzel.reduce((x, e) => x + e.min, 0);
 
-  let k = 0;
+  let km = 0;
   let t = 0;
   let vorher = 0;
-  const ergebnis: HaltErgebnis[] = beste.map((i, n) => {
-    k += m.km[vorher][i];
-    t += m.min[vorher][i] + (n > 0 ? HALTEZEIT_MIN : 0);
+  let gehalten = 0;
+  const ergebnis: HaltErgebnis[] = [];
+  for (const i of beste) {
+    km += m.km[vorher][i];
+    t += m.min[vorher][i];
     vorher = i;
-    const e = einzel[i - 1];
-    return {
-      ...halte[i - 1],
-      nr: n + 1,
+    if (i <= k) continue; // Wegpunkt
+    if (gehalten > 0) t += HALTEZEIT_MIN;
+    const j = i - k - 1;
+    const e = einzel[j];
+    ergebnis.push({
+      ...halte[j],
+      nr: ++gehalten,
       ankunftMin: t,
-      streckeKm: k,
+      streckeKm: km,
       einzelUmwegKm: e.km,
       einzelUmwegMin: e.min,
       anteilKm: summeKm > 0 ? (umwegKm * e.km) / summeKm : 0,
       anteilMin: summeMin > 0 ? (umwegMin * e.min) / summeMin : 0,
-    };
-  });
+    });
+  }
 
   return {
     basis,
@@ -105,16 +126,14 @@ export async function planeRoute(routing: Routing, start: LatLng, ende: LatLng, 
     umwegKm,
     umwegMin,
     halte: ergebnis,
+    weg: [0, ...beste, E].map((i) => punkte[i]),
     geschaetzt: !!m.geschaetzt,
   };
 }
 
-/** Einzelumweg eines möglichen Ziels gegenüber der normalen Route (für die Buchungsprüfung). */
-export async function einzelUmweg(routing: Routing, start: LatLng, ende: LatLng, ziel: LatLng) {
-  const m = await routing.matrix([start, ziel, ende]);
-  return {
-    km: nullen(Math.max(0, m.km[0][1] + m.km[1][2] - m.km[0][2])),
-    min: Math.max(0, m.min[0][1] + m.min[1][2] - m.min[0][2]),
-    geschaetzt: !!m.geschaetzt,
-  };
+/** Einzelumweg eines möglichen Ziels gegenüber der normalen Strecke `weg` (für die Buchungsprüfung). */
+export async function einzelUmweg(routing: Routing, weg: LatLng[], ziel: LatLng) {
+  const plan = await planeRoute(routing, weg, [{ id: 'ziel', pos: ziel }]);
+  const h = plan.halte[0];
+  return { km: h.einzelUmwegKm, min: h.einzelUmwegMin, geschaetzt: plan.geschaetzt };
 }

@@ -46,7 +46,7 @@ export function BuchenDialog({ f, warteliste, schliessen, bearbeiten }: { f: Fah
     if (!ziel || !sz) return;
     let ab = false;
     setRechnet(true);
-    einzelUmweg(be.routing, sz.start, sz.ende, ziel)
+    einzelUmweg(be.routing, sz.weg, ziel)
       .then((u) => !ab && setUmweg(u))
       .finally(() => !ab && setRechnet(false));
     return () => {

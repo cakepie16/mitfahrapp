@@ -186,13 +186,18 @@ export function fahrtHalte(snap: Snapshot, f: Fahrt) {
 
 export function startZiel(e: Einstellungen | null) {
   if (!e || e.schul_lat == null || e.schul_lng == null || e.heim_lat == null || e.heim_lng == null) return null;
-  return { start: { lat: e.schul_lat, lng: e.schul_lng }, ende: { lat: e.heim_lat, lng: e.heim_lng } };
+  const start = { lat: e.schul_lat, lng: e.schul_lng };
+  const ende = { lat: e.heim_lat, lng: e.heim_lng };
+  const ueber = (e.wegpunkte ?? []).filter((w) => w && Number.isFinite(w.lat) && Number.isFinite(w.lng)).map((w) => ({ lat: w.lat, lng: w.lng }));
+  /** normale Strecke: Schule, Wegpunkte, Zuhause */
+  const weg = [start, ...ueber, ende];
+  return { start, ende, ueber, weg };
 }
 
 export async function fahrtPlanen(routing: Routing, snap: Snapshot, f: Fahrt): Promise<RoutenPlan | null> {
   const sz = startZiel(snap.einstellungen);
   if (!sz) return null;
-  return planeRoute(routing, sz.start, sz.ende, fahrtHalte(snap, f));
+  return planeRoute(routing, sz.weg, fahrtHalte(snap, f));
 }
 
 const anders = (a: number | null | undefined, b: number, toleranz = 0.01) => a == null || Math.abs(a - b) > toleranz;
