@@ -89,6 +89,8 @@ export const FEHLERTEXTE: Record<string, string> = {
   ZU_WEIT: 'Zu weit – bitte Bahnhof Marchtrenk oder ein näheres Ziel wählen.',
   NICHT_ERLAUBT: 'Das darfst du leider nicht.',
   NICHT_GEFUNDEN: 'Nicht gefunden.',
+  NUR_GOOGLE: 'Anmeldung ist nur mit Google möglich.',
+  ZU_VIELE: 'Zu viele Anfragen auf einmal – bitte morgen wieder.',
 };
 
 export function fehlerText(e: unknown): string {
