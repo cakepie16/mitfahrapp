@@ -53,6 +53,28 @@ export async function anfrageEntscheiden(be: Backend, snap: Snapshot, b: Buchung
   await be.plaetzeAktualisieren(f.id);
 }
 
+/** Ablehnung rückgängig machen: Die Anfrage ist wieder offen (oder auf der Warteliste, wenn das Auto voll ist). */
+export async function ablehnungZuruecknehmen(be: Backend, snap: Snapshot, b: Buchung) {
+  const f = snap.fahrten.find((x) => x.id === b.fahrt_id)!;
+  const vonFahrt = snap.buchungen.filter((x) => x.fahrt_id === f.id);
+  if (vonFahrt.some((x) => x.user_id === b.user_id && x.id !== b.id && istAktiv(x))) {
+    throw new Error('Diese Person hat für die Fahrt schon eine andere offene Anfrage.');
+  }
+  const voll = freiePlaetze(f, vonFahrt) === 0;
+  await be.aendern('buchung', { id: b.id }, { status: voll ? 'warteliste' : 'ausstehend', entschieden_am: null, begruendung: null, warteliste_position: null });
+  await benachrichtigen(
+    be,
+    [b.user_id],
+    'Doch noch eine Chance!',
+    voll
+      ? `Deine Anfrage für ${fahrtText(f)} steht wieder auf der Warteliste.`
+      : `Deine Anfrage für ${fahrtText(f)} ist wieder offen – der Fahrer entscheidet neu.`,
+    f.id,
+  );
+  await be.plaetzeAktualisieren(f.id);
+  return true;
+}
+
 /** Rückfrage an den Mitfahrer: Anfrage bleibt offen, er kann sie in der App ändern. */
 export async function rueckfrageSenden(be: Backend, snap: Snapshot, b: Buchung, text: string) {
   const f = snap.fahrten.find((x) => x.id === b.fahrt_id)!;

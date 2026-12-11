@@ -10,6 +10,7 @@ import {
   extrakosten,
   freiePlaetze,
   hhmm,
+  istAktiv,
   km,
   kostenParameter,
   minZuZeit,
@@ -17,7 +18,7 @@ import {
   zeitZuMin,
   zuverlaessigkeit,
 } from '@/lib/logic';
-import { anfrageEntscheiden, abschlussSetzen, rueckfrageSenden, bruderSetzen, bruderSoll, fahrtAbsagen, fahrtBestaetigen, fahrtVerschieben, fahrtVerwerfen, sitzTauschen } from '@/lib/admin';
+import { ablehnungZuruecknehmen, anfrageEntscheiden, abschlussSetzen, rueckfrageSenden, bruderSetzen, bruderSoll, fahrtAbsagen, fahrtBestaetigen, fahrtVerschieben, fahrtVerwerfen, sitzTauschen } from '@/lib/admin';
 import { useApp, useSnap } from './AppContext';
 import { Sitzplan } from './Sitzplan';
 import { Bilderreihe, FreiText, fahrerPerson, sitzPersonen } from './FahrtKarte';
@@ -137,6 +138,27 @@ function AnfrageZeile({ b, f, voll }: { b: Buchung; f: Fahrt; voll: boolean }) {
   );
 }
 
+function AbgelehntZeile({ b }: { b: Buchung }) {
+  const { be, aktion } = useApp();
+  const snap = useSnap();
+  const info = usePersonInfo()(b.user_id);
+  return (
+    <div className="kachel reihe" style={{ gap: 10 }}>
+      <Avatar name={info.person?.name} bild={info.person?.bild} groesse={36} />
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <strong>{info.person?.name ?? 'Gelöschtes Konto'}</strong>
+        <div className="klein leise">
+          Ziel: {b.zieladresse}
+          {b.begruendung ? ` · „${b.begruendung}“` : ''}
+        </div>
+      </div>
+      <button className="knopf leer klein" onClick={() => aktion(() => ablehnungZuruecknehmen(be, snap, b), 'Anfrage ist wieder offen')}>
+        Ablehnung zurücknehmen
+      </button>
+    </div>
+  );
+}
+
 function SpaeterDialog({ f, schliessen }: { f: Fahrt; schliessen: () => void }) {
   const { be, aktion } = useApp();
   const snap = useSnap();
@@ -219,6 +241,11 @@ export function AdminFahrtKarte({ f, offen = true }: { f: Fahrt; offen?: boolean
   const anfragen = vonFahrt.filter((b) => b.status === 'ausstehend').sort((a, b) => a.erstellt_am.localeCompare(b.erstellt_am));
   const warteliste = vonFahrt.filter((b) => b.status === 'warteliste').sort((a, b) => (a.warteliste_position ?? 99) - (b.warteliste_position ?? 99));
   const vorbei = addMin(abfahrt(f), 30) < jetzt;
+  // Abgelehnte, die noch keine neue Anfrage für diese Fahrt haben (jeweils die letzte Ablehnung)
+  const abgelehnt = vonFahrt
+    .filter((b) => b.status === 'abgelehnt' && !vonFahrt.some((x) => x.user_id === b.user_id && istAktiv(x)))
+    .sort((a, b) => (b.entschieden_am ?? '').localeCompare(a.entschieden_am ?? ''))
+    .filter((b, i, alle) => alle.findIndex((x) => x.user_id === b.user_id) === i);
   const bruder = f.bruder_faehrt_mit ? { name: e.bruder_name, bild: snap.bruderBild } : null;
   const autoBruder = bruderSoll(snap, f);
 
@@ -320,6 +347,15 @@ export function AdminFahrtKarte({ f, offen = true }: { f: Fahrt; offen?: boolean
               <p className="klein leise" style={{ margin: 0 }}>Sortiert nach Ranglisten-Punkten. Wird ein Platz frei, rückt der Erste automatisch als Anfrage nach.</p>
               {warteliste.map((b) => (
                 <AnfrageZeile key={b.id} b={b} f={f} voll />
+              ))}
+            </div>
+          )}
+
+          {abgelehnt.length > 0 && f.status === 'geplant' && !vorbei && (
+            <div className="stapel" style={{ gap: 8 }}>
+              <h3 style={{ margin: 0 }}>Abgelehnt</h3>
+              {abgelehnt.map((b) => (
+                <AbgelehntZeile key={b.id} b={b} />
               ))}
             </div>
           )}
