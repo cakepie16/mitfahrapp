@@ -267,6 +267,11 @@ export function supabaseBackend(url: string, anonKey: string, basePath: string):
     async einfuegen<T>(t: Tabelle, zeilen: object | object[]) {
       const konflikt = KONFLIKT[t];
       const q = konflikt ? sb.from(t).upsert(zeilen, { onConflict: konflikt }) : sb.from(t).insert(zeilen);
+      // Benachrichtigungen an andere darf der Admin schreiben, aber nicht zurücklesen (RLS) – also ohne Rückgabe
+      if (t === 'benachrichtigung') {
+        pruefe(await q);
+        return [] as T[];
+      }
       return pruefe(await q.select()) as T[];
     },
     async aendern(t, filter, patch) {
