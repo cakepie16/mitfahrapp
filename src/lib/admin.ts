@@ -53,6 +53,16 @@ export async function anfrageEntscheiden(be: Backend, snap: Snapshot, b: Buchung
   await be.plaetzeAktualisieren(f.id);
 }
 
+/** Rückfrage an den Mitfahrer: Anfrage bleibt offen, er kann sie in der App ändern. */
+export async function rueckfrageSenden(be: Backend, snap: Snapshot, b: Buchung, text: string) {
+  const f = snap.fahrten.find((x) => x.id === b.fahrt_id)!;
+  const t = text.trim().slice(0, 300);
+  if (!t) return false;
+  await be.aendern('buchung', { id: b.id }, { rueckfrage: t, rueckfrage_am: jetztIso() });
+  await benachrichtigen(be, [b.user_id], 'Nachricht vom Fahrer', `Zu deiner Anfrage für ${fahrtText(f)}: „${t}“ – du kannst deine Anfrage in der App ändern.`, f.id);
+  return true;
+}
+
 // ---------- Fahrten ----------
 
 export function neueFahrt(e: Einstellungen, datum: string, zeit: string, extra: Partial<Fahrt> = {}): Partial<Fahrt> {

@@ -238,6 +238,22 @@ export function supabaseBackend(url: string, anonKey: string, basePath: string):
         ) as Buchung,
       );
     },
+    async anfrageAendern(buchungId, a) {
+      return buchungNormal(
+        pruefe(
+          await sb.rpc('anfrage_aendern', {
+            p_buchung: buchungId,
+            p_ziel_typ: a.zielTyp,
+            p_zieladresse: a.zieladresse,
+            p_lat: a.ziel.lat,
+            p_lng: a.ziel.lng,
+            p_umweg_km: Math.round(a.umwegKm * 100) / 100,
+            p_umweg_min: Math.round(a.umwegMin * 10) / 10,
+            p_nachricht: a.nachricht || null,
+          }),
+        ) as Buchung,
+      );
+    },
     async zurueckziehen(buchungId) {
       return buchungNormal(pruefe(await sb.rpc('zurueckziehen', { p_buchung: buchungId })) as Buchung);
     },

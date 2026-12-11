@@ -130,6 +130,9 @@ export interface Buchung {
   entschieden_am?: string | null;
   storniert_am?: string | null;
   storno_minuten_vor_abfahrt?: number | null;
+  rueckfrage?: string | null; // Nachricht des Fahrers zu einer offenen Anfrage
+  rueckfrage_am?: string | null;
+  geaendert_am?: string | null; // wann der Mitfahrer die Anfrage zuletzt geändert hat
 }
 
 export interface Benachrichtigung {

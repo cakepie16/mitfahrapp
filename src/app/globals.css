@@ -210,7 +210,8 @@ a {
 .karte.weiss {
   background: var(--weiss);
 }
-.karte.hinweis {
+.karte.hinweis,
+.kachel.hinweis {
   background: var(--rot-hauch);
   border-color: #f1c4c4;
 }

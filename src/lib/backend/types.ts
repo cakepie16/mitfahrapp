@@ -22,6 +22,8 @@ export interface AnfrageDaten {
   warteliste: boolean;
 }
 
+export type AnfrageAenderung = Omit<AnfrageDaten, 'fahrtId' | 'warteliste'>;
+
 /** Fehlercodes, die der Server (SQL) meldet */
 export type FehlerCode =
   | 'NICHT_FREIGESCHALTET'
@@ -61,6 +63,7 @@ export interface Backend {
 
   // Mitfahrer-Aktionen (serverseitig geprüft)
   anfrageStellen(a: AnfrageDaten): Promise<Buchung>;
+  anfrageAendern(buchungId: string, a: AnfrageAenderung): Promise<Buchung>;
   zurueckziehen(buchungId: string): Promise<Buchung>;
   binBeimAuto(buchungId: string, an: boolean): Promise<void>;
   gelesen(ids: string[]): Promise<void>;

@@ -96,7 +96,7 @@ export function MitfahrerFahrtKarte({ f, ersteKarte }: { f: Fahrt; ersteKarte: b
   const { be, aktion, jetzt } = useApp();
   const snap = useSnap();
   const e = snap.einstellungen!;
-  const [buchen, setBuchen] = useState<null | { warteliste: boolean }>(null);
+  const [buchen, setBuchen] = useState<null | { warteliste: boolean; bearbeiten?: Buchung }>(null);
   const [routeOffen, setRouteOffen] = useState(ersteKarte);
   const { frage, element } = useBestaetigen();
 
@@ -168,6 +168,12 @@ export function MitfahrerFahrtKarte({ f, ersteKarte }: { f: Fahrt; ersteKarte: b
           <Bilderreihe snap={snap} f={f} />
           {meine?.status === 'abgelehnt' && meine.begruendung && <p className="klein" style={{ margin: 0 }}>„{meine.begruendung}“</p>}
           {meine?.status === 'angenommen' && <p className="klein" style={{ margin: 0 }}>Einsteigen bitte! Ziel: {meine.zieladresse}</p>}
+          {aktiv && meine.status !== 'angenommen' && meine.rueckfrage && (
+            <div className="kachel hinweis" style={{ padding: '8px 10px' }}>
+              <div className="klein leise">Nachricht vom Fahrer</div>
+              <div className="klein">„{meine.rueckfrage}“</div>
+            </div>
+          )}
 
           {!abgesagt && (
             <div className="stapel" style={{ gap: 8 }}>
@@ -183,6 +189,11 @@ export function MitfahrerFahrtKarte({ f, ersteKarte }: { f: Fahrt; ersteKarte: b
               )}
               {darfNeu && !kannBuchen && f.status === 'geplant' && minBis > -30 && <span className="klein leise">Buchungsschluss vorbei.</span>}
 
+              {aktiv && meine.status !== 'angenommen' && kannBuchen && (
+                <button className={`knopf ${meine.rueckfrage ? 'rot' : 'leer klein'}`} onClick={() => setBuchen({ warteliste: meine.status === 'warteliste', bearbeiten: meine })}>
+                  Anfrage ändern
+                </button>
+              )}
               {aktiv && meine.status === 'angenommen' && binBeimAutoMoeglich(f, jetzt) && (
                 <button
                   className={`knopf ${meine.bin_beim_auto_am ? 'schwarz' : ''}`}
@@ -222,7 +233,7 @@ export function MitfahrerFahrtKarte({ f, ersteKarte }: { f: Fahrt; ersteKarte: b
         </>
       )}
 
-      {buchen && <BuchenDialog f={f} warteliste={buchen.warteliste} schliessen={() => setBuchen(null)} />}
+      {buchen && <BuchenDialog f={f} warteliste={buchen.warteliste} bearbeiten={buchen.bearbeiten} schliessen={() => setBuchen(null)} />}
       {element}
     </article>
   );

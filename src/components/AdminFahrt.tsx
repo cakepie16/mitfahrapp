@@ -17,7 +17,7 @@ import {
   zeitZuMin,
   zuverlaessigkeit,
 } from '@/lib/logic';
-import { anfrageEntscheiden, abschlussSetzen, bruderSetzen, bruderSoll, fahrtAbsagen, fahrtBestaetigen, fahrtVerschieben, fahrtVerwerfen, sitzTauschen } from '@/lib/admin';
+import { anfrageEntscheiden, abschlussSetzen, rueckfrageSenden, bruderSetzen, bruderSoll, fahrtAbsagen, fahrtBestaetigen, fahrtVerschieben, fahrtVerwerfen, sitzTauschen } from '@/lib/admin';
 import { useApp, useSnap } from './AppContext';
 import { Sitzplan } from './Sitzplan';
 import { Bilderreihe, FreiText, fahrerPerson, sitzPersonen } from './FahrtKarte';
@@ -49,6 +49,9 @@ function AnfrageZeile({ b, f, voll }: { b: Buchung; f: Fahrt; voll: boolean }) {
   const info = usePersonInfo()(b.user_id);
   const [begruendung, setBegruendung] = useState('');
   const [mitText, setMitText] = useState(false);
+  const [frageOffen, setFrageOffen] = useState(false);
+  const [frage, setFrage] = useState('');
+  const geaendert = !!b.geaendert_am && (!b.rueckfrage_am || b.geaendert_am > b.rueckfrage_am);
   const kosten = extrakosten(b.umweg_km ?? 0, kostenParameter(f, snap.einstellungen!));
   const warte = b.status === 'warteliste';
   return (
@@ -60,6 +63,7 @@ function AnfrageZeile({ b, f, voll }: { b: Buchung; f: Fahrt; voll: boolean }) {
             <strong>
               {warte && b.warteliste_position ? `${b.warteliste_position}. ` : ''}
               {info.person?.name ?? 'Gelöschtes Konto'}
+              {geaendert && <span className="marke schwarz" style={{ marginLeft: 6 }}>geändert</span>}
             </strong>
             <Sterne wert={info.sterne} groesse={15} />
           </div>
@@ -73,10 +77,50 @@ function AnfrageZeile({ b, f, voll }: { b: Buchung; f: Fahrt; voll: boolean }) {
             Umweg: <strong>{(b.umweg_km ?? 0) === 0 ? 'keiner' : `+${km(b.umweg_km ?? 0)}, +${Math.round(b.umweg_min ?? 0)} Min`}</strong> · Extrakosten ca. {euro(kosten)}
           </div>
           {b.nachricht && <div className="klein" style={{ marginTop: 4 }}>„{b.nachricht}“</div>}
+          {b.rueckfrage && (
+            <div className="klein leise" style={{ marginTop: 4 }}>
+              Deine Nachricht: „{b.rueckfrage}“ · wartet auf Änderung
+            </div>
+          )}
         </div>
       </div>
+      {frageOffen && (
+        <div className="stapel" style={{ gap: 6 }}>
+          <textarea
+            value={frage}
+            onChange={(e) => setFrage(e.target.value)}
+            maxLength={300}
+            autoFocus
+            placeholder="z. B. Geht auch der Bahnhof statt deiner Heimadresse?"
+            aria-label="Nachricht an den Mitfahrer"
+          />
+          <div className="reihe" style={{ justifyContent: 'flex-end', gap: 6 }}>
+            <button className="knopf leer klein" onClick={() => setFrageOffen(false)}>
+              Abbrechen
+            </button>
+            <button
+              className="knopf schwarz klein"
+              disabled={!frage.trim()}
+              onClick={() =>
+                aktion(() => rueckfrageSenden(be, snap, b, frage), 'Nachricht gesendet').then((ok) => {
+                  if (!ok) return;
+                  setFrage('');
+                  setFrageOffen(false);
+                })
+              }
+            >
+              Senden
+            </button>
+          </div>
+        </div>
+      )}
       {mitText && <input type="text" placeholder="Kurze Begründung (freiwillig)" value={begruendung} onChange={(e) => setBegruendung(e.target.value)} maxLength={120} />}
-      <div className="reihe" style={{ justifyContent: 'flex-end', gap: 6 }}>
+      <div className="reihe" style={{ justifyContent: 'flex-end', gap: 6, flexWrap: 'wrap' }}>
+        {!frageOffen && (
+          <button className="knopf leer klein" onClick={() => setFrageOffen(true)}>
+            Nachricht
+          </button>
+        )}
         {!mitText && (
           <button className="knopf leer klein" onClick={() => setMitText(true)}>
             + Begründung

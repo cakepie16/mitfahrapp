@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type { Fahrt, Ort, ZielTyp } from '@/lib/types';
+import type { Buchung, Fahrt, Ort, ZielTyp } from '@/lib/types';
 import { datumText, hhmm, km } from '@/lib/logic';
 import { einzelUmweg } from '@/lib/route';
 import { startZiel } from '@/lib/admin';
@@ -11,14 +11,19 @@ import { Dialog } from './Ui';
 import { AdressSuche } from './Formular';
 import { RoutenAnsicht } from './Route';
 
-export function BuchenDialog({ f, warteliste, schliessen }: { f: Fahrt; warteliste: boolean; schliessen: () => void }) {
+/** Neue Anfrage stellen – oder mit `bearbeiten` eine offene Anfrage ändern (z. B. nach einer Rückfrage des Fahrers). */
+export function BuchenDialog({ f, warteliste, schliessen, bearbeiten }: { f: Fahrt; warteliste: boolean; schliessen: () => void; bearbeiten?: Buchung }) {
   const { be, neuLaden, toast } = useApp();
   const snap = useSnap();
   const e = snap.einstellungen!;
   const ich = snap.ich;
-  const [typ, setTyp] = useState<ZielTyp>('bahnhof');
-  const [andere, setAndere] = useState<Ort | null>(null);
-  const [nachricht, setNachricht] = useState('');
+  const [typ, setTyp] = useState<ZielTyp>(bearbeiten?.ziel_typ ?? 'bahnhof');
+  const [andere, setAndere] = useState<Ort | null>(
+    bearbeiten?.ziel_typ === 'andere' && bearbeiten.ziel_lat != null && bearbeiten.ziel_lng != null
+      ? { label: bearbeiten.zieladresse ?? 'Andere Adresse', lat: bearbeiten.ziel_lat, lng: bearbeiten.ziel_lng }
+      : null,
+  );
+  const [nachricht, setNachricht] = useState(bearbeiten?.nachricht ?? '');
   const [umweg, setUmweg] = useState<{ km: number; min: number; geschaetzt: boolean } | null>(null);
   const [rechnet, setRechnet] = useState(false);
   const [aufWarteliste, setAufWarteliste] = useState(warteliste);
@@ -56,6 +61,20 @@ export function BuchenDialog({ f, warteliste, schliessen }: { f: Fahrt; wartelis
     if (!ziel || !umweg) return;
     setSendet(true);
     try {
+      if (bearbeiten) {
+        await be.anfrageAendern(bearbeiten.id, {
+          zielTyp: typ,
+          zieladresse: ziel.label,
+          ziel: { lat: ziel.lat, lng: ziel.lng },
+          umwegKm: umweg.km,
+          umwegMin: umweg.min,
+          nachricht: nachricht.trim(),
+        });
+        toast('Anfrage geändert – der Fahrer bekommt Bescheid.');
+        schliessen();
+        neuLaden();
+        return;
+      }
       await be.anfrageStellen({
         fahrtId: f.id,
         zielTyp: typ,
@@ -78,12 +97,18 @@ export function BuchenDialog({ f, warteliste, schliessen }: { f: Fahrt; wartelis
   };
 
   return (
-    <Dialog offen titel={aufWarteliste ? 'Oh nein, voll. Ab auf die Warteliste?' : 'Mitfahren'} schliessen={schliessen}>
+    <Dialog offen titel={bearbeiten ? 'Anfrage ändern' : aufWarteliste ? 'Oh nein, voll. Ab auf die Warteliste?' : 'Mitfahren'} schliessen={schliessen}>
       <div className="stapel">
         <p className="leise" style={{ margin: 0 }}>
           {datumText(f.datum, undefined, true)}, Abfahrt {hhmm(f.abfahrtszeit)} · {e.treffpunkt}
         </p>
-        {aufWarteliste && (
+        {bearbeiten?.rueckfrage && (
+          <div className="kachel hinweis">
+            <div className="klein leise">Nachricht vom Fahrer</div>
+            „{bearbeiten.rueckfrage}“
+          </div>
+        )}
+        {aufWarteliste && !bearbeiten && (
           <p className="klein" style={{ margin: 0 }}>
             Wird ein Platz frei, rückst du automatisch nach und bekommst Bescheid. Die Reihenfolge legt der Fahrer fest.
           </p>
@@ -127,7 +152,7 @@ export function BuchenDialog({ f, warteliste, schliessen }: { f: Fahrt; wartelis
         </label>
 
         <button className="knopf rot breit" disabled={!ziel || !umweg || zuWeit || sendet} onClick={senden}>
-          {sendet ? 'Sendet …' : aufWarteliste ? 'Auf die Warteliste' : 'Anfrage senden'}
+          {sendet ? 'Sendet …' : bearbeiten ? 'Änderung senden' : aufWarteliste ? 'Auf die Warteliste' : 'Anfrage senden'}
         </button>
       </div>
     </Dialog>
