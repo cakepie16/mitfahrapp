@@ -1,0 +1,282 @@
+'use client';
+
+import { useRef, useState } from 'react';
+import { useApp, useSnap } from '@/components/AppContext';
+import { AdressSuche, BildAuswahl } from '@/components/Formular';
+import type { Einstellungen, Ort, PersonTyp } from '@/lib/types';
+import { abfahrt, fristen, wochentagName } from '@/lib/logic';
+import { icsDateiImportieren, synchronisieren } from '@/lib/admin';
+
+function Zahl({ label, wert, setzen, schritt = 1, min = 0, max, hilfe, einheit }: { label: string; wert: number; setzen: (n: number) => void; schritt?: number; min?: number; max?: number; hilfe?: string; einheit?: string }) {
+  return (
+    <label className="feld">
+      {label}
+      <div className="reihe" style={{ gap: 8, flexWrap: 'nowrap' }}>
+        <input type="number" inputMode="decimal" step={schritt} min={min} max={max} value={Number.isFinite(wert) ? wert : ''} onChange={(e) => setzen(e.target.value === '' ? NaN : Number(e.target.value))} />
+        {einheit && <span className="leise" style={{ whiteSpace: 'nowrap', fontWeight: 400 }}>{einheit}</span>}
+      </div>
+      {hilfe && <span className="hilfe">{hilfe}</span>}
+    </label>
+  );
+}
+
+const ort = (label: string, lat: number | null, lng: number | null): Ort | null => (label && lat != null && lng != null ? { label, lat, lng } : null);
+
+function Stundenplan() {
+  const { be, aktion, toast } = useApp();
+  const snap = useSnap();
+  const a = snap.admin!;
+  const e = snap.einstellungen!;
+  const datei = useRef<HTMLInputElement>(null);
+  const [dateiFuer, setDateiFuer] = useState<PersonTyp>('ich');
+  const startWoche = (p: PersonTyp) => Object.fromEntries([1, 2, 3, 4, 5].map((wt) => [wt, a.stundenplan.find((s) => s.person === p && s.wochentag === wt)?.unterrichtsende ?? '']));
+  const [woche, setWoche] = useState<Record<PersonTyp, Record<number, string>>>({ ich: startWoche('ich'), bruder: startWoche('bruder') });
+  const [urls, setUrls] = useState<Record<PersonTyp, string>>({
+    ich: a.quellen.find((q) => q.person === 'ich')?.ical_url ?? '',
+    bruder: a.quellen.find((q) => q.person === 'bruder')?.ical_url ?? '',
+  });
+  const name = (p: PersonTyp) => (p === 'ich' ? 'Ich' : e.bruder_name);
+
+  const wocheSpeichern = () =>
+    aktion(async () => {
+      for (const p of ['ich', 'bruder'] as PersonTyp[]) {
+        await be.loeschen('stundenplan', { person: p });
+        const zeilen = Object.entries(woche[p])
+          .filter(([, t]) => t)
+          .map(([wt, t]) => ({ person: p, wochentag: Number(wt), unterrichtsende: t, gueltig_ab: null, gueltig_bis: null }));
+        if (zeilen.length) await be.einfuegen('stundenplan', zeilen);
+      }
+    }, 'Stundenplan gespeichert');
+
+  const urlsSpeichern = () =>
+    aktion(async () => {
+      for (const p of ['ich', 'bruder'] as PersonTyp[]) {
+        const q = a.quellen.find((x) => x.person === p);
+        await be.einfuegen('stundenplan_quelle', { person: p, ical_url: urls[p].trim() || null, zuletzt_importiert: q?.zuletzt_importiert ?? null, import_von: q?.import_von ?? null, import_bis: q?.import_bis ?? null });
+      }
+      if (urls.ich || urls.bruder) toast(await be.icalImport());
+    });
+
+  return (
+    <div className="karte stapel">
+      <h2 style={{ margin: 0 }}>Stundenpläne</h2>
+      <p className="klein leise" style={{ margin: 0 }}>
+        Aus dem Unterrichtsende schlägt die App Fahrten vor und plant {e.bruder_name} automatisch ein. Am besten per WebUntis-Abo (iCal-Link: in WebUntis
+        unter „Mein Stundenplan“ → Abonnieren). Der Wochenplan unten ist die Ausweichlösung.
+      </p>
+
+      {(
+        <div className="stapel" style={{ gap: 10 }}>
+          {(['ich', 'bruder'] as PersonTyp[]).map((p) => {
+            const q = a.quellen.find((x) => x.person === p);
+            return (
+              <label key={p} className="feld">
+                WebUntis-iCal-Link: {name(p)}
+                <input type="url" value={urls[p]} onChange={(x) => setUrls({ ...urls, [p]: x.target.value })} placeholder="https://…webuntis.com/WebUntis/Ical.do?…" />
+                {q?.zuletzt_importiert && <span className="hilfe">Zuletzt geladen: {new Date(q.zuletzt_importiert).toLocaleString('de-AT')} – wird täglich automatisch aktualisiert.</span>}
+              </label>
+            );
+          })}
+          <button className="knopf schwarz" style={{ alignSelf: 'flex-start' }} onClick={urlsSpeichern}>
+            Speichern & jetzt laden
+          </button>
+        </div>
+      )}
+
+      <div className="reihe" style={{ gap: 8 }}>
+        <span className="klein">.ics-Datei hochladen für</span>
+        {(['ich', 'bruder'] as PersonTyp[]).map((p) => (
+          <button
+            key={p}
+            className="knopf klein"
+            onClick={() => {
+              setDateiFuer(p);
+              datei.current?.click();
+            }}
+          >
+            {name(p)}
+          </button>
+        ))}
+        <input
+          ref={datei}
+          type="file"
+          accept=".ics,text/calendar"
+          hidden
+          onChange={async (x) => {
+            const f = x.target.files?.[0];
+            x.target.value = '';
+            if (!f) return;
+            const text = await f.text();
+            const meldung = await aktion(() => icsDateiImportieren(be, snap, dateiFuer, text));
+            if (meldung) toast(meldung);
+          }}
+        />
+      </div>
+      {a.quellen
+        .filter((q) => q.import_bis)
+        .map((q) => (
+          <p key={q.person} className="klein leise" style={{ margin: 0 }}>
+            {name(q.person)}: importierter Stundenplan gilt von {q.import_von!.split('-').reverse().join('.')} bis {q.import_bis!.split('-').reverse().join('.')}.
+          </p>
+        ))}
+
+      <hr className="trenner" style={{ margin: '4px 0' }} />
+      <h3 style={{ margin: 0 }}>Wochenplan (Unterrichtsende)</h3>
+      <div className="tabelle-huelle">
+        <table className="tabelle">
+          <thead>
+            <tr>
+              <th>Tag</th>
+              <th>Ich</th>
+              <th>{e.bruder_name}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {[1, 2, 3, 4, 5].map((wt) => (
+              <tr key={wt}>
+                <td>{wochentagName(wt)}</td>
+                {(['ich', 'bruder'] as PersonTyp[]).map((p) => (
+                  <td key={p}>
+                    <input
+                      type="time"
+                      value={woche[p][wt]}
+                      onChange={(x) => setWoche({ ...woche, [p]: { ...woche[p], [wt]: x.target.value } })}
+                      aria-label={`${wochentagName(wt)} ${name(p)}`}
+                      style={{ minHeight: 36, padding: '4px 8px' }}
+                    />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <button className="knopf schwarz" style={{ alignSelf: 'flex-start' }} onClick={wocheSpeichern}>
+        Wochenplan speichern
+      </button>
+    </div>
+  );
+}
+
+export default function EinstellungenSeite() {
+  const { be, aktion, neuLaden } = useApp();
+  const snap = useSnap();
+  const [e, setE] = useState<Einstellungen>(snap.einstellungen!);
+  const [bruderBild, setBruderBild] = useState<Blob | null>(null);
+  const set = <K extends keyof Einstellungen>(k: K, v: Einstellungen[K]) => setE((x) => ({ ...x, [k]: v }));
+  const setOrt = (prefix: 'heim' | 'schul' | 'standard_ziel', feld: 'heimadresse' | 'schuladresse' | 'standard_ziel', o: Ort | null) =>
+    setE((x) => ({ ...x, [feld]: o?.label ?? '', [`${prefix}_lat`]: o?.lat ?? null, [`${prefix}_lng`]: o?.lng ?? null }));
+
+  const alt = snap.einstellungen!;
+  const patch = Object.fromEntries(Object.entries(e).filter(([k, v]) => alt[k as keyof Einstellungen] !== v && k !== 'id'));
+  const ungueltig = Object.values(patch).some((v) => typeof v === 'number' && !Number.isFinite(v));
+
+  const speichern = () =>
+    aktion(async () => {
+      const p: Partial<Einstellungen> = { ...patch };
+      if (bruderBild) p.bruder_bild_pfad = await be.bildHochladen(bruderBild, 'bruder');
+      if (p.abfahrt_puffer_min != null) p.abfahrt_puffer_min = Math.min(5, Math.max(0, p.abfahrt_puffer_min));
+      await be.aendern('einstellungen', { id: 1 }, p);
+      // Neue Fristen für kommende Fahrten übernehmen
+      if (p.buchungsschluss_min != null || p.stornoschluss_min != null) {
+        for (const f of snap.fahrten.filter((x) => (x.status === 'geplant' || x.status === 'vorgeschlagen') && abfahrt(x) > new Date())) {
+          await be.aendern('fahrt', { id: f.id }, fristen(f, e));
+        }
+      }
+      setBruderBild(null);
+    }, 'Gespeichert').then(async () => {
+      await neuLaden();
+    });
+
+  return (
+    <div className="seite stapel">
+      <h1>Einstellungen</h1>
+
+      <div className="karte stapel">
+        <h2 style={{ margin: 0 }}>Orte</h2>
+        <label className="feld">
+          Schuladresse (Start)
+          <AdressSuche wert={ort(e.schuladresse, e.schul_lat, e.schul_lng)} aendern={(o) => setOrt('schul', 'schuladresse', o)} />
+        </label>
+        <label className="feld">
+          Meine Heimadresse (Ende jeder Fahrt)
+          <AdressSuche wert={ort(e.heimadresse, e.heim_lat, e.heim_lng)} aendern={(o) => setOrt('heim', 'heimadresse', o)} />
+        </label>
+        <label className="feld">
+          Treffpunkt
+          <input type="text" value={e.treffpunkt} onChange={(x) => set('treffpunkt', x.target.value)} maxLength={100} />
+        </label>
+        <label className="feld">
+          Standardziel
+          <AdressSuche wert={ort(e.standard_ziel, e.standard_ziel_lat, e.standard_ziel_lng)} aendern={(o) => setOrt('standard_ziel', 'standard_ziel', o)} platzhalter="Bahnhof Marchtrenk" />
+        </label>
+      </div>
+
+      <div className="karte stapel">
+        <h2 style={{ margin: 0 }}>Kosten</h2>
+        <div className="raster-2">
+          <Zahl label="Verbrauch" einheit="l/100 km" schritt={0.1} wert={e.standard_verbrauch} setzen={(n) => set('standard_verbrauch', n)} />
+          <Zahl label="Spritpreis" einheit="€/l" schritt={0.01} wert={e.standard_spritpreis} setzen={(n) => set('standard_spritpreis', n)} />
+        </div>
+        <label className="haken">
+          <input type="checkbox" checked={e.verschleiss_aktiv} onChange={(x) => set('verschleiss_aktiv', x.target.checked)} />
+          <span>Kilometerpauschale für Verschleiß dazurechnen</span>
+        </label>
+        {e.verschleiss_aktiv && <Zahl label="Verschleiß" einheit="€/km" schritt={0.01} wert={e.verschleiss_eur_km} setzen={(n) => set('verschleiss_eur_km', n)} />}
+        <div className="raster-2">
+          <Zahl label="Clever Energy" einheit="€ + Pfand" schritt={0.01} wert={e.preis_clever_eur} setzen={(n) => set('preis_clever_eur', n)} />
+          <Zahl label="Red Bull Edition" einheit="€ + Pfand" schritt={0.01} wert={e.preis_red_bull_eur} setzen={(n) => set('preis_red_bull_eur', n)} />
+          <Zahl label="Pfand pro Dose" einheit="€" schritt={0.01} wert={e.pfand_eur} setzen={(n) => set('pfand_eur', n)} />
+        </div>
+        <p className="klein leise" style={{ margin: 0 }}>Jede Fahrt speichert die Werte, die zum Zeitpunkt der Fahrt galten – alte Statistiken bleiben richtig.</p>
+      </div>
+
+      <div className="karte stapel">
+        <h2 style={{ margin: 0 }}>Regeln</h2>
+        <div className="raster-2">
+          <Zahl label="Maximaler Umweg" einheit="km" schritt={0.5} wert={e.max_umweg_km} setzen={(n) => set('max_umweg_km', n)} />
+          <Zahl label="Abfahrt nach Unterrichtsende" einheit="Min" max={5} wert={e.abfahrt_puffer_min} setzen={(n) => set('abfahrt_puffer_min', n)} hilfe="höchstens 5" />
+          <Zahl label="Buchungsschluss" einheit="Min vorher" wert={e.buchungsschluss_min} setzen={(n) => set('buchungsschluss_min', n)} />
+          <Zahl label="Stornoschluss" einheit="Min vorher" wert={e.stornoschluss_min} setzen={(n) => set('stornoschluss_min', n)} />
+          <Zahl label="„Kurzfristig abgesagt“ unter" einheit="Min" wert={e.kurzfristig_grenze_min} setzen={(n) => set('kurzfristig_grenze_min', n)} />
+        </div>
+        <label className="feld">
+          Ranglisten-Punkte: {e.gewicht_zuverlaessigkeit} % Zuverlässigkeit + {e.gewicht_bewertung} % Bewertung
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={5}
+            value={e.gewicht_zuverlaessigkeit}
+            onChange={(x) => setE((y) => ({ ...y, gewicht_zuverlaessigkeit: Number(x.target.value), gewicht_bewertung: 100 - Number(x.target.value) }))}
+            style={{ accentColor: 'var(--rot)' }}
+          />
+          <span className="hilfe">Bestimmt die Reihenfolge der Warteliste.</span>
+        </label>
+      </div>
+
+      <div className="karte stapel">
+        <h2 style={{ margin: 0 }}>Bruder</h2>
+        <div className="raster-2">
+          <label className="feld">
+            Name
+            <input type="text" value={e.bruder_name} onChange={(x) => set('bruder_name', x.target.value)} maxLength={30} />
+          </label>
+          <Zahl label="Zeitfenster um die Abfahrt" einheit="± Min" wert={e.bruder_zeitfenster_min} setzen={(n) => set('bruder_zeitfenster_min', n)} />
+        </div>
+        <BildAuswahl bild={snap.bruderBild} name={e.bruder_name} gewaehlt={(b) => setBruderBild(b)} hinweis="Sitzt im Sitzplan fest auf dem Beifahrersitz." />
+      </div>
+
+      <div style={{ position: 'sticky', bottom: 'calc(80px + env(safe-area-inset-bottom))', zIndex: 5 }}>
+        <button className="knopf rot breit" disabled={(!Object.keys(patch).length && !bruderBild) || ungueltig} onClick={speichern}>
+          Einstellungen speichern
+        </button>
+      </div>
+
+      <Stundenplan />
+      <button className="knopf leer" onClick={() => aktion(() => synchronisieren(be, snap, true), 'Fahrtvorschläge aktualisiert')}>
+        Fahrtvorschläge jetzt neu berechnen
+      </button>
+    </div>
+  );
+}

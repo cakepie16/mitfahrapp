@@ -1,0 +1,13 @@
+project_id = "mitfahr-app"
+
+# Konfiguration für die Supabase CLI (nur Edge Functions relevant)
+[functions.routing]
+verify_jwt = true
+
+[functions.stundenplan-import]
+# prüft selbst: Admin-Token oder Service Role (für pg_cron)
+verify_jwt = false
+
+[functions.benachrichtigung-senden]
+# wird vom Datenbank-Webhook aufgerufen und prüft WEBHOOK_SECRET
+verify_jwt = false

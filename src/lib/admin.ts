@@ -1,0 +1,361 @@
+// Aktionen des Fahrers (Admin). Die Datenbank erlaubt diese Zugriffe nur dem Admin (Row Level Security).
+import type { Backend } from './backend/types';
+import type { Buchung, Einstellungen, Fahrt, Sitz, Snapshot, StundenplanTag } from './types';
+import {
+  abfahrt,
+  addMin,
+  belegtSitz,
+  bruderImFenster,
+  datumText,
+  extrakosten,
+  freiePlaetze,
+  fristen,
+  hhmm,
+  isoDatum,
+  istAktiv,
+  kostenParameter,
+  minZuZeit,
+  naechsterSitz,
+  sitzbelegung,
+  tageAddieren,
+  unterrichtsende,
+  vorname,
+  wochentag,
+  zeitZuMin,
+} from './logic';
+import { planeRoute, type RoutenPlan } from './route';
+import type { Routing } from './routing';
+import { abdeckung, parseIcal, unterrichtsendeProTag } from './ical';
+
+const jetztIso = () => new Date().toISOString();
+
+async function benachrichtigen(be: Backend, userIds: (string | null)[], titel: string, text: string, fahrtId: string | null) {
+  const zeilen = [...new Set(userIds.filter(Boolean))].map((user_id) => ({ user_id, titel, text, fahrt_id: fahrtId }));
+  if (zeilen.length) await be.einfuegen('benachrichtigung', zeilen);
+}
+
+const fahrtText = (f: Fahrt) => `${datumText(f.datum, isoDatum(new Date()), true)} um ${hhmm(f.abfahrtszeit)}`;
+
+// ---------- Anfragen ----------
+
+export async function anfrageEntscheiden(be: Backend, snap: Snapshot, b: Buchung, annehmen: boolean, begruendung: string) {
+  const f = snap.fahrten.find((x) => x.id === b.fahrt_id)!;
+  const vonFahrt = snap.buchungen.filter((x) => x.fahrt_id === f.id);
+  if (annehmen) {
+    if (freiePlaetze(f, vonFahrt) === 0) throw new Error('Keine Plätze mehr frei.');
+    const sitz = naechsterSitz(f, vonFahrt);
+    await be.aendern('buchung', { id: b.id }, { status: 'angenommen', sitzplatz: sitz, entschieden_am: jetztIso(), begruendung: begruendung || null, warteliste_position: null });
+    await benachrichtigen(be, [b.user_id], 'Einsteigen bitte!', `Deine Mitfahrt am ${fahrtText(f)} ist zugesagt.${begruendung ? ` „${begruendung}“` : ''}`, f.id);
+  } else {
+    await be.aendern('buchung', { id: b.id }, { status: 'abgelehnt', entschieden_am: jetztIso(), begruendung: begruendung || null, warteliste_position: null });
+    await benachrichtigen(be, [b.user_id], 'Diesmal leider nicht', `Für ${fahrtText(f)} klappt es leider nicht.${begruendung ? ` „${begruendung}“` : ''}`, f.id);
+  }
+  await be.plaetzeAktualisieren(f.id);
+}
+
+// ---------- Fahrten ----------
+
+export function neueFahrt(e: Einstellungen, datum: string, zeit: string, extra: Partial<Fahrt> = {}): Partial<Fahrt> {
+  return {
+    datum,
+    abfahrtszeit: zeit,
+    plaetze_gesamt: e.plaetze_gesamt,
+    bruder_faehrt_mit: false,
+    bruder_manuell_gesetzt: false,
+    status: 'geplant',
+    quelle: 'manuell',
+    ...fristen({ datum, abfahrtszeit: zeit }, e),
+    ...extra,
+  };
+}
+
+export async function fahrtBestaetigen(be: Backend, snap: Snapshot, f: Fahrt) {
+  await be.aendern('fahrt', { id: f.id }, { status: 'geplant', ...fristen(f, snap.einstellungen!) });
+}
+
+export async function fahrtVerwerfen(be: Backend, f: Fahrt) {
+  await be.aendern('fahrt', { id: f.id }, { status: 'verworfen' });
+}
+
+export async function fahrtAbsagen(be: Backend, snap: Snapshot, f: Fahrt, grund: string) {
+  await be.aendern('fahrt', { id: f.id }, { status: 'abgesagt', absage_grund: grund || null });
+  const betroffen = snap.buchungen.filter((b) => b.fahrt_id === f.id && istAktiv(b));
+  await benachrichtigen(be, betroffen.map((b) => b.user_id), 'Fahrt abgesagt', `Die Fahrt am ${fahrtText(f)} fällt leider aus.${grund ? ` Grund: ${grund}` : ''}`, f.id);
+}
+
+/** „Später losfahren“: neue Zeit, Fristen passen sich an, alle werden sofort benachrichtigt. */
+export async function fahrtVerschieben(be: Backend, snap: Snapshot, f: Fahrt, neueZeit: string) {
+  const e = snap.einstellungen!;
+  const patch: Partial<Fahrt> = { abfahrtszeit: neueZeit, ...fristen({ datum: f.datum, abfahrtszeit: neueZeit }, e) };
+  await be.aendern('fahrt', { id: f.id }, patch);
+  const betroffen = snap.buchungen.filter((b) => b.fahrt_id === f.id && istAktiv(b));
+  const alt = hhmm(f.abfahrtszeit);
+  await benachrichtigen(be, betroffen.map((b) => b.user_id), 'Später losfahren', `Neue Abfahrt am ${datumText(f.datum, isoDatum(new Date()), true)}: ${neueZeit} statt ${alt}. Ankunftszeiten verschieben sich entsprechend.`, f.id);
+  if (!f.bruder_manuell_gesetzt && snap.admin) {
+    const soll = bruderSoll(snap, { ...f, abfahrtszeit: neueZeit });
+    if (soll !== f.bruder_faehrt_mit && (!soll || freiePlaetze(f, snap.buchungen) > 0)) {
+      await bruderSetzen(be, snap, { ...f, abfahrtszeit: neueZeit }, soll, false);
+    }
+  }
+}
+
+export function bruderSoll(snap: Snapshot, f: Pick<Fahrt, 'datum' | 'abfahrtszeit'>): boolean {
+  const a = snap.admin!;
+  const ende = unterrichtsende('bruder', f.datum, a.stundenplan, a.stundenplanTage, a.quellen);
+  return bruderImFenster(f.abfahrtszeit, ende, snap.einstellungen!.bruder_zeitfenster_min);
+}
+
+/**
+ * Bruder ein-/austragen. Ist die Fahrt voll, muss vorher jemand ausgetragen werden (austragenId).
+ * Sitzt jemand auf dem Beifahrersitz, rückt er auf einen freien Rücksitz.
+ */
+export async function bruderSetzen(be: Backend, snap: Snapshot, f: Fahrt, mit: boolean, manuell: boolean, austragenId?: string) {
+  const vonFahrt = snap.buchungen.filter((b) => b.fahrt_id === f.id);
+  if (mit && !f.bruder_faehrt_mit) {
+    if (freiePlaetze(f, vonFahrt) === 0) {
+      if (!austragenId) throw new Error('VOLL_BRUDER');
+      const raus = vonFahrt.find((b) => b.id === austragenId)!;
+      await be.aendern('buchung', { id: raus.id }, { status: 'abgelehnt', begruendung: 'Mein Bruder fährt doch mit – sorry!', entschieden_am: jetztIso() });
+      await benachrichtigen(be, [raus.user_id], 'Platz leider weg', `Für ${fahrtText(f)} brauche ich deinen Platz doch für meinen Bruder. Sorry!`, f.id);
+      raus.status = 'abgelehnt';
+    }
+    const beifahrer = sitzbelegung({ bruder_faehrt_mit: false }, vonFahrt).beifahrer;
+    if (beifahrer && beifahrer.status !== 'abgelehnt') {
+      const neu = naechsterSitz({ bruder_faehrt_mit: true }, vonFahrt.filter((b) => b.id !== beifahrer.id && b.status !== 'abgelehnt'));
+      await be.aendern('buchung', { id: beifahrer.id }, { sitzplatz: neu });
+    }
+  }
+  await be.aendern('fahrt', { id: f.id }, { bruder_faehrt_mit: mit, bruder_manuell_gesetzt: manuell });
+  await be.plaetzeAktualisieren(f.id);
+}
+
+export async function sitzTauschen(be: Backend, f: Fahrt, buchungen: Buchung[], buchungId: string, ziel: Sitz) {
+  if (ziel === 'beifahrer' && f.bruder_faehrt_mit) return;
+  const plan = sitzbelegung(f, buchungen.filter((b) => b.fahrt_id === f.id));
+  const wer = buchungen.find((b) => b.id === buchungId);
+  if (!wer) return;
+  const von = (Object.keys(plan) as Sitz[]).find((s) => plan[s]?.id === buchungId) ?? null;
+  const dort = plan[ziel];
+  if (dort && dort.id !== buchungId) await be.aendern('buchung', { id: dort.id }, { sitzplatz: von });
+  await be.aendern('buchung', { id: buchungId }, { sitzplatz: ziel });
+}
+
+export async function abschlussSetzen(be: Backend, b: Buchung, status: 'gefahren' | 'nicht_erschienen') {
+  await be.aendern('buchung', { id: b.id }, { status });
+}
+
+// ---------- Route und Kosten ----------
+
+export function fahrtHalte(snap: Snapshot, f: Fahrt) {
+  return snap.buchungen
+    .filter((b) => b.fahrt_id === f.id && belegtSitz(b) && b.ziel_lat != null && b.ziel_lng != null)
+    .map((b) => ({ id: b.id, pos: { lat: b.ziel_lat!, lng: b.ziel_lng! } }));
+}
+
+export function startZiel(e: Einstellungen | null) {
+  if (!e || e.schul_lat == null || e.schul_lng == null || e.heim_lat == null || e.heim_lng == null) return null;
+  return { start: { lat: e.schul_lat, lng: e.schul_lng }, ende: { lat: e.heim_lat, lng: e.heim_lng } };
+}
+
+export async function fahrtPlanen(routing: Routing, snap: Snapshot, f: Fahrt): Promise<RoutenPlan | null> {
+  const sz = startZiel(snap.einstellungen);
+  if (!sz) return null;
+  return planeRoute(routing, sz.start, sz.ende, fahrtHalte(snap, f));
+}
+
+const anders = (a: number | null | undefined, b: number, toleranz = 0.01) => a == null || Math.abs(a - b) > toleranz;
+
+/** Umweg-Anteile, Extrakosten, Fahrzeit und Strecke pro angenommener Buchung aktualisieren. */
+async function kostenAktualisieren(be: Backend, snap: Snapshot, f: Fahrt, abschluss: boolean) {
+  const plan = await fahrtPlanen(be.routing, snap, f);
+  if (!plan) return;
+  const e = snap.einstellungen!;
+  const p = kostenParameter(abschluss ? null : f, e);
+  for (const h of plan.halte) {
+    const b = snap.buchungen.find((x) => x.id === h.id)!;
+    const neu = {
+      umweg_km: Math.round(h.anteilKm * 100) / 100,
+      umweg_min: Math.round(h.anteilMin * 10) / 10,
+      extrakosten_eur: extrakosten(h.anteilKm, p),
+      fahrzeit_min: Math.round(h.ankunftMin * 10) / 10,
+      strecke_km: Math.round(h.streckeKm * 10) / 10,
+    };
+    if (anders(b.umweg_km, neu.umweg_km) || anders(b.extrakosten_eur, neu.extrakosten_eur) || anders(b.fahrzeit_min, neu.fahrzeit_min, 0.5) || anders(b.strecke_km, neu.strecke_km, 0.05)) {
+      await be.aendern('buchung', { id: b.id }, neu);
+    }
+  }
+  const basis = { basisdistanz_km: Math.round(plan.basis.km * 10) / 10, basisdauer_min: Math.round(plan.basis.min) };
+  const fahrtPatch: Partial<Fahrt> = {};
+  if (anders(f.basisdistanz_km, basis.basisdistanz_km, 0.05)) Object.assign(fahrtPatch, basis);
+  if (abschluss) Object.assign(fahrtPatch, { verbrauch_l_100km: p.verbrauch, spritpreis_eur: p.spritpreis, verschleiss_eur_km: p.verschleiss });
+  if (Object.keys(fahrtPatch).length) await be.aendern('fahrt', { id: f.id }, fahrtPatch);
+}
+
+// ---------- Stundenplan ----------
+
+export async function icsDateiImportieren(be: Backend, snap: Snapshot, person: 'ich' | 'bruder', text: string): Promise<string> {
+  const termine = parseIcal(text);
+  const bereich = abdeckung(termine);
+  if (!bereich) throw new Error('In der Datei wurden keine Unterrichtsstunden gefunden.');
+  const proTag = unterrichtsendeProTag(termine);
+  await be.loeschen('stundenplan_tag', { person });
+  const zeilen: StundenplanTag[] = [...proTag.entries()].map(([datum, ende]) => ({ person, datum, unterrichtsende: ende }));
+  if (zeilen.length) await be.einfuegen('stundenplan_tag', zeilen);
+  const q = snap.admin?.quellen.find((x) => x.person === person);
+  await be.einfuegen('stundenplan_quelle', { person, ical_url: q?.ical_url ?? null, zuletzt_importiert: jetztIso(), import_von: bereich.von, import_bis: bereich.bis });
+  return `${zeilen.length} Schultage importiert (${bereich.von.split('-').reverse().join('.')} – ${bereich.bis.split('-').reverse().join('.')}).`;
+}
+
+export interface StundenplanHinweis {
+  fahrtId: string;
+  text: string;
+  bruderKonflikt?: boolean;
+}
+
+/** Hinweise: Stundenplan hat sich nach der Bestätigung geändert, Bruder kommt dazu, obwohl voll. */
+export function stundenplanHinweise(snap: Snapshot): StundenplanHinweis[] {
+  if (!snap.admin || !snap.einstellungen) return [];
+  const a = snap.admin;
+  const heute = isoDatum(new Date());
+  const hinweise: StundenplanHinweis[] = [];
+  for (const f of snap.fahrten) {
+    if (f.datum < heute || !['geplant', 'vorgeschlagen'].includes(f.status)) continue;
+    if (f.quelle === 'stundenplan' && f.unterrichtsende_vorschlag) {
+      const jetzt = unterrichtsende('ich', f.datum, a.stundenplan, a.stundenplanTage, a.quellen);
+      if (jetzt !== f.unterrichtsende_vorschlag) {
+        hinweise.push({
+          fahrtId: f.id,
+          text: jetzt
+            ? `Stundenplan geändert: Dein Unterricht endet jetzt um ${jetzt} (statt ${f.unterrichtsende_vorschlag}). Abfahrt anpassen?`
+            : `Laut Stundenplan hast du an diesem Tag keinen Unterricht mehr (Entfall?). Fahrt absagen?`,
+        });
+      }
+    }
+    if (!f.bruder_manuell_gesetzt && f.status === 'geplant') {
+      const soll = bruderSoll(snap, f);
+      if (soll && !f.bruder_faehrt_mit && freiePlaetze(f, snap.buchungen) === 0) {
+        hinweise.push({ fahrtId: f.id, text: `${snap.einstellungen.bruder_name} hat laut Stundenplan jetzt gleichzeitig aus, aber die Fahrt ist voll. Wen trägst du aus?`, bruderKonflikt: true });
+      }
+    }
+  }
+  return hinweise;
+}
+
+// ---------- Automatische Pflege beim Öffnen der Admin-Ansicht ----------
+
+const VORSCHAU_TAGE = 14;
+const ABSCHLUSS_NACH_MIN = 60;
+let laeuft = false;
+let zuletzt = 0;
+
+/**
+ * Schlägt Fahrten aus dem Stundenplan vor, passt die Bruder-Regel an, schließt vergangene Fahrten ab
+ * (Standard: angenommene Mitfahrten zählen als „gefahren“) und aktualisiert Umwege und Kosten.
+ * Gibt true zurück, wenn etwas geändert wurde.
+ */
+export async function synchronisieren(be: Backend, snap: Snapshot, erzwingen = false): Promise<boolean> {
+  if (!snap.admin || !snap.einstellungen || laeuft) return false;
+  if (!erzwingen && Date.now() - zuletzt < 60000) return false;
+  laeuft = true;
+  zuletzt = Date.now();
+  let geaendert = false;
+  try {
+    const e = snap.einstellungen;
+    const a = snap.admin;
+    const jetzt = new Date();
+    const heute = isoDatum(jetzt);
+
+    // 1. Stundenplan automatisch neu laden (WebUntis), höchstens alle 12 Stunden
+    {
+      const alt = a.quellen.filter((q) => q.ical_url && (!q.zuletzt_importiert || Date.now() - new Date(q.zuletzt_importiert).getTime() > 12 * 3600000));
+      if (alt.length) {
+        try {
+          await be.icalImport();
+          geaendert = true;
+        } catch (err) {
+          console.warn(err);
+        }
+      }
+    }
+
+    // 2. Fahrten für die nächsten Schultage vorschlagen
+    const vorhanden = new Set(snap.fahrten.map((f) => f.datum));
+    const neu: Partial<Fahrt>[] = [];
+    for (let i = 0; i < VORSCHAU_TAGE; i++) {
+      const d = tageAddieren(heute, i);
+      if (wochentag(d) > 5 || vorhanden.has(d)) continue;
+      const ende = unterrichtsende('ich', d, a.stundenplan, a.stundenplanTage, a.quellen);
+      if (!ende) continue;
+      const zeit = minZuZeit(zeitZuMin(ende) + Math.min(5, Math.max(0, e.abfahrt_puffer_min)));
+      if (d === heute && abfahrt({ datum: d, abfahrtszeit: zeit }) < jetzt) continue;
+      const bruderEnde = unterrichtsende('bruder', d, a.stundenplan, a.stundenplanTage, a.quellen);
+      neu.push(
+        neueFahrt(e, d, zeit, {
+          status: 'vorgeschlagen',
+          quelle: 'stundenplan',
+          unterrichtsende_vorschlag: ende,
+          bruder_faehrt_mit: bruderImFenster(zeit, bruderEnde, e.bruder_zeitfenster_min),
+        }),
+      );
+    }
+    if (neu.length) {
+      await be.einfuegen('fahrt', neu);
+      geaendert = true;
+    }
+
+    // 3. Bruder-Regel für kommende Fahrten (ohne manuelle Überschreibung)
+    for (const f of snap.fahrten) {
+      if (f.datum < heute || f.bruder_manuell_gesetzt || !['vorgeschlagen', 'geplant'].includes(f.status)) continue;
+      if (abfahrt(f) < jetzt) continue;
+      const soll = bruderSoll(snap, f);
+      if (soll === f.bruder_faehrt_mit) continue;
+      if (soll && freiePlaetze(f, snap.buchungen) === 0) continue; // Konflikt → Hinweis in der Oberfläche
+      await bruderSetzen(be, snap, f, soll, false);
+      geaendert = true;
+    }
+
+    // 4. Vorschläge von vergangenen Tagen verfallen lassen, vergangene Fahrten abschließen
+    for (const f of snap.fahrten) {
+      const vorbei = addMin(abfahrt(f), ABSCHLUSS_NACH_MIN) < jetzt;
+      if (!vorbei) continue;
+      if (f.status === 'vorgeschlagen') {
+        await be.aendern('fahrt', { id: f.id }, { status: 'verworfen' });
+        geaendert = true;
+      } else if (f.status === 'geplant') {
+        await kostenAktualisieren(be, snap, f, true);
+        for (const b of snap.buchungen.filter((x) => x.fahrt_id === f.id)) {
+          if (b.status === 'angenommen') await be.aendern('buchung', { id: b.id }, { status: 'gefahren' });
+          else if (b.status === 'ausstehend' || b.status === 'warteliste') {
+            await be.aendern('buchung', { id: b.id }, { status: 'abgelehnt', begruendung: 'Fahrt ist vorbei', warteliste_position: null });
+          }
+        }
+        await be.aendern('fahrt', { id: f.id }, { status: 'abgeschlossen' });
+        geaendert = true;
+      }
+    }
+
+    // 5. Umwege und Kosten der heutigen und kommenden Fahrten aktuell halten
+    for (const f of snap.fahrten) {
+      if (f.status !== 'geplant' || f.datum < heute) continue;
+      if (addMin(abfahrt(f), ABSCHLUSS_NACH_MIN) < jetzt) continue;
+      if (!snap.buchungen.some((b) => b.fahrt_id === f.id && b.status === 'angenommen')) continue;
+      await kostenAktualisieren(be, snap, f, false);
+    }
+
+    // 6. Genaue Adressen nach 12 Monaten löschen (einmal pro Monat prüfen)
+    const monat = heute.slice(0, 7);
+    if (localStorage.getItem('mitfahr:bereinigt') !== monat) {
+      await be.adressenBereinigen();
+      localStorage.setItem('mitfahr:bereinigt', monat);
+    }
+  } catch (err) {
+    console.warn('Synchronisieren fehlgeschlagen', err);
+  } finally {
+    laeuft = false;
+  }
+  return geaendert;
+}
+
+export function sitzName(b: Buchung | null, snap: Snapshot) {
+  return b?.user_id ? vorname(snap.personen[b.user_id]?.name) : '';
+}

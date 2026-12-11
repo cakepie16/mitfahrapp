@@ -1,0 +1,5 @@
+-- Vorlage: kopieren nach admin.local.sql und deine Google-Adresse eintragen.
+insert into public.admin_config (email) values ('deine.adresse@gmail.com') on conflict do nothing;
+alter table public.profil disable trigger profil_schutz;
+update public.profil set rolle = 'admin', status = 'freigeschaltet' where lower(email) = 'deine.adresse@gmail.com';
+alter table public.profil enable trigger profil_schutz;

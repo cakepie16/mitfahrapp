@@ -1,0 +1,17 @@
+node_modules/
+.next/
+out/
+.env
+.env.local
+*.tsbuildinfo
+next-env.d.ts
+# enthält deine Admin-E-Mail – nicht ins öffentliche Repository!
+supabase/admin.local.sql
+supabase/.temp/
+
+# enthält private Angaben (E-Mail)
+Spezifikation Mitfahr-App.md
+
+# Passwörter/Geheimnisse niemals hochladen
+passwort*.txt
+*.secret
