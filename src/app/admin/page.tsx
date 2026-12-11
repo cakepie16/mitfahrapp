@@ -41,7 +41,7 @@ export default function AdminStart() {
       {fehlt.length > 0 && (
         <div className="karte hinweis">
           <strong>Noch einrichten:</strong> {fehlt.join(', ')}.{' '}
-          <Link href={fehlt.includes('dein Profilbild') && fehlt.length === 1 ? '/profil' : '/admin/einstellungen'} className="fett">
+          <Link href="/admin/einstellungen" className="fett">
             Jetzt erledigen →
           </Link>
         </div>

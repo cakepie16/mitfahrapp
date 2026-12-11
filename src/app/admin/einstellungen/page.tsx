@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
+import Link from 'next/link';
 import { useApp, useSnap } from '@/components/AppContext';
 import { AdressSuche, BildAuswahl } from '@/components/Formular';
 import type { Einstellungen, Ort, PersonTyp } from '@/lib/types';
@@ -158,6 +159,26 @@ function Stundenplan() {
   );
 }
 
+/** Profilbild des Fahrers – wird sofort gespeichert. */
+function MeinProfil() {
+  const { be, aktion } = useApp();
+  const snap = useSnap();
+  return (
+    <div className="karte stapel">
+      <h2 style={{ margin: 0 }}>Mein Profil</h2>
+      <BildAuswahl
+        bild={snap.meinBild}
+        name={snap.ich.name}
+        hinweis="Dein Bild auf dem Fahrersitz – wird sofort gespeichert."
+        gewaehlt={(b) => aktion(async () => be.profilSpeichern({ profilbild_pfad: await be.bildHochladen(b, 'profil') }), 'Profilbild gespeichert')}
+      />
+      <Link href="/profil" className="klein">
+        Name und weitere Angaben ändern →
+      </Link>
+    </div>
+  );
+}
+
 /** Wegpunkte legen die normale Strecke fest (z. B. „über Pasching und Oftering“). */
 function Wegpunkte({ liste, setzen }: { liste: Ort[]; setzen: (l: Ort[]) => void }) {
   const [neu, setNeu] = useState(0);
@@ -229,6 +250,8 @@ export default function EinstellungenSeite() {
   return (
     <div className="seite stapel">
       <h1>Einstellungen</h1>
+
+      <MeinProfil />
 
       <div className="karte stapel">
         <h2 style={{ margin: 0 }}>Orte</h2>
