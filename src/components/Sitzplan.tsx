@@ -11,6 +11,7 @@ export interface SitzPerson {
   bild: string | null;
   beimAuto?: boolean;
   ich?: boolean;
+  kofferraum?: boolean; // Scherz: wird im Kofferraum gezeigt, sitzt aber auf ihrem Platz
 }
 
 interface Props {
@@ -18,16 +19,25 @@ interface Props {
   bruder: { name: string; bild: string | null } | null;
   sitze: Record<Sitz, SitzPerson | null>;
   tauschen?: (buchungId: string, ziel: Sitz) => void;
+  /** Scherz-Funktion: Person in den Kofferraum ziehen (rein) bzw. wieder auf ihren Platz (raus) */
+  kofferraum?: (buchungId: string, rein: boolean) => void;
   breite?: number;
 }
 
 const R = 21;
+// Offener Kofferraum hinter dem Auto (nur ein Scherz)
+const KOFFER = { x: 44, y: 324, b: 112, h: 44 };
+const KOFFER_R = 15;
+type Ziel = Sitz | 'kofferraum';
 
-export function Sitzplan({ fahrer, bruder, sitze, tauschen, breite = 200 }: Props) {
+export function Sitzplan({ fahrer, bruder, sitze, tauschen, kofferraum, breite = 200 }: Props) {
   const uid = useId().replace(/:/g, '');
   const svgRef = useRef<SVGSVGElement>(null);
   const [kaputt, setKaputt] = useState<Record<string, boolean>>({});
-  const [zug, setZug] = useState<{ id: string; von: Sitz; x: number; y: number; bewegt: boolean } | null>(null);
+  const [zug, setZug] = useState<{ id: string; von: Sitz; ox: number; oy: number; ausKoffer: boolean; x: number; y: number; bewegt: boolean } | null>(null);
+  const imKoffer = ALLE_SITZE.filter((s) => sitze[s]?.kofferraum);
+  const kofferPos = (i: number) => ({ x: 100 + (i - (imKoffer.length - 1) / 2) * 34, y: KOFFER.y + KOFFER.h / 2 });
+  const kofferZeigen = imKoffer.length > 0 || !!kofferraum;
   const [auswahl, setAuswahl] = useState<string | null>(null);
 
   // Wer neu auf einem Sitz landet, hüpft kurz drauf (nicht beim ersten Anzeigen)
@@ -56,7 +66,8 @@ export function Sitzplan({ fahrer, bruder, sitze, tauschen, breite = 200 }: Prop
     return { x: p.x, y: p.y };
   };
 
-  const zielSitz = (x: number, y: number): Sitz | null => {
+  const zielSitz = (x: number, y: number): Ziel | null => {
+    if (kofferraum && x >= KOFFER.x - 8 && x <= KOFFER.x + KOFFER.b + 8 && y >= KOFFER.y - 6 && y <= KOFFER.y + KOFFER.h + 10) return 'kofferraum';
     let best: Sitz | null = null;
     let d = 34;
     for (const s of ALLE_SITZE) {
@@ -71,25 +82,31 @@ export function Sitzplan({ fahrer, bruder, sitze, tauschen, breite = 200 }: Prop
     return best;
   };
 
-  const start = (e: RPointerEvent, s: Sitz) => {
-    if (!tauschen) return;
+  const start = (e: RPointerEvent, s: Sitz, ausKoffer = false) => {
+    if (!tauschen || (ausKoffer && !kofferraum)) return;
     const person = sitze[s];
     if (!person) return;
     (e.target as Element).setPointerCapture?.(e.pointerId);
     const p = punkt(e);
-    setZug({ id: person.id, von: s, x: p.x, y: p.y, bewegt: false });
+    setZug({ id: person.id, von: s, ox: p.x, oy: p.y, ausKoffer, x: p.x, y: p.y, bewegt: false });
   };
   const bewegen = (e: RPointerEvent) => {
     if (!zug) return;
     const p = punkt(e);
-    const pos = SITZ_POS[zug.von];
-    setZug({ ...zug, x: p.x, y: p.y, bewegt: zug.bewegt || Math.hypot(p.x - pos.x, p.y - pos.y) > 6 });
+    setZug({ ...zug, x: p.x, y: p.y, bewegt: zug.bewegt || Math.hypot(p.x - zug.ox, p.y - zug.oy) > 6 });
   };
   const ende = () => {
     if (!zug || !tauschen) return;
     if (zug.bewegt) {
       const ziel = zielSitz(zug.x, zug.y);
-      if (ziel && ziel !== zug.von) tauschen(zug.id, ziel);
+      if (ziel === 'kofferraum') {
+        if (!zug.ausKoffer) kofferraum?.(zug.id, true);
+      } else if (ziel) {
+        if (zug.ausKoffer) kofferraum?.(zug.id, false);
+        if (ziel !== zug.von) tauschen(zug.id, ziel);
+      }
+      setAuswahl(null);
+    } else if (zug.ausKoffer) {
       setAuswahl(null);
     } else if (auswahl && auswahl !== zug.id) {
       tauschen(auswahl, zug.von);
@@ -149,14 +166,27 @@ export function Sitzplan({ fahrer, bruder, sitze, tauschen, breite = 200 }: Prop
     <svg
       ref={svgRef}
       className={`sitzplan${tauschen ? ' tauschbar' : ''}`}
-      viewBox="0 0 200 340"
+      viewBox={`0 0 200 ${kofferZeigen ? 384 : 340}`}
       style={{ maxWidth: breite }}
       role="img"
-      aria-label={`Sitzplan: ${ALLE_SITZE.map((s) => `${SITZ_NAME[s]} ${s === 'beifahrer' && bruder ? bruder.name : sitze[s]?.name ?? 'frei'}`).join(', ')}`}
+      aria-label={`Sitzplan: ${ALLE_SITZE.map((s) => `${SITZ_NAME[s]} ${s === 'beifahrer' && bruder ? bruder.name : sitze[s]?.name ?? 'frei'}`).join(', ')}${imKoffer.length ? ` – zum Spaß im Kofferraum: ${imKoffer.map((s) => sitze[s]!.name).join(', ')}` : ''}`}
       onPointerMove={bewegen}
       onPointerUp={ende}
       onPointerCancel={() => setZug(null)}
     >
+      {kofferZeigen && (
+        <g className={markiertesZiel === 'kofferraum' ? 'ziel-markiert' : undefined}>
+          <rect className="sitz-rand" x={KOFFER.x} y={KOFFER.y} width={KOFFER.b} height={KOFFER.h} rx="8" fill="#e8e8ea" stroke="#111" strokeWidth="3" />
+          {imKoffer.length === 0 && (
+            <text x={100} y={KOFFER.y + KOFFER.h / 2 + 4} textAnchor="middle" fontSize="10" fontWeight="600" fill="#8a8c92">
+              hierher ziehen 😄
+            </text>
+          )}
+          <text x={100} y={KOFFER.y + KOFFER.h + 13} textAnchor="middle" fontSize="10" fontWeight="700" fill="#111">
+            Kofferraum
+          </text>
+        </g>
+      )}
       <AutoOben verlaufId={`${uid}-silber`} />
       {/* Fahrersitz */}
       {bildKreis('fahrer', fahrer.name, fahrer.bild, fp.x, fp.y)}
@@ -191,7 +221,7 @@ export function Sitzplan({ fahrer, bruder, sitze, tauschen, breite = 200 }: Prop
             key={s}
             className={`sitz-person${neu.has(person.id) ? ' huepfen' : ''}${markiertesZiel === s ? ' ziel-markiert' : ''}`}
             onPointerDown={(e) => start(e, s)}
-            opacity={gezogen ? 0.35 : 1}
+            opacity={gezogen || person.kofferraum ? 0.35 : 1}
           >
             {bildKreis(person.id, person.name, person.bild, p.x, p.y)}
             {auswahl === person.id && <circle cx={p.x} cy={p.y} r={R + 4} fill="none" stroke="#D62828" strokeWidth="3" />}
@@ -202,6 +232,18 @@ export function Sitzplan({ fahrer, bruder, sitze, tauschen, breite = 200 }: Prop
               </g>
             )}
             {etikett(person.ich ? 'Du' : vorname(person.name), p.x, p.y, person.ich)}
+          </g>
+        );
+      })}
+
+      {imKoffer.map((s, i) => {
+        const person = sitze[s]!;
+        const p = kofferPos(i);
+        const gezogen = zug?.bewegt && zug.id === person.id && zug.ausKoffer;
+        return (
+          <g key={`koffer-${s}`} className="sitz-person" onPointerDown={(e) => start(e, s, true)} opacity={gezogen ? 0.35 : 1} style={{ cursor: kofferraum ? 'grab' : undefined }}>
+            <title>{`${person.ich ? 'Du' : person.name} – zum Spaß im Kofferraum (sitzt eigentlich: ${SITZ_NAME[s]})`}</title>
+            {bildKreis(`koffer-${person.id}`, person.name, person.bild, p.x, p.y, KOFFER_R)}
           </g>
         );
       })}

@@ -628,7 +628,8 @@ table.tabelle {
 .sitzplan .ziehen {
   opacity: 0.85;
 }
-.sitzplan .ziel-markiert circle.sitz-rand {
+.sitzplan .ziel-markiert circle.sitz-rand,
+.sitzplan .ziel-markiert rect.sitz-rand {
   stroke: var(--rot);
   stroke-width: 4;
 }

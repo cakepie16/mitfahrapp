@@ -115,6 +115,7 @@ export interface Buchung {
   user_id: string | null; // null = Konto gelöscht (anonymisierte Statistik)
   status: BuchungStatus;
   sitzplatz: Sitz | null;
+  kofferraum?: boolean; // nur ein Scherz: wird im Sitzplan im Kofferraum gezeigt, sitzt aber auf ihrem Platz
   warteliste_position: number | null;
   ziel_lat: number | null;
   ziel_lng: number | null;

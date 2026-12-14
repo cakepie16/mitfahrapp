@@ -29,7 +29,7 @@ export function sitzPersonen(snap: Snapshot, f: Fahrt): Record<Sitz, SitzPerson 
   for (const s of ALLE_SITZE) {
     const b = plan[s];
     const p = b?.user_id ? snap.personen[b.user_id] : null;
-    r[s] = b ? { id: b.id, name: p?.name ?? 'Gast', bild: p?.bild ?? null, beimAuto: !!b.bin_beim_auto_am, ich: b.user_id === snap.ich.id } : null;
+    r[s] = b ? { id: b.id, name: p?.name ?? 'Gast', bild: p?.bild ?? null, beimAuto: !!b.bin_beim_auto_am, ich: b.user_id === snap.ich.id, kofferraum: !!b.kofferraum } : null;
   }
   return r;
 }

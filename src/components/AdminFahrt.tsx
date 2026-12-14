@@ -310,6 +310,11 @@ export function AdminFahrtKarte({ f, offen = true }: { f: Fahrt; offen?: boolean
               sitze={sitzPersonen(snap, f)}
               breite={180}
               tauschen={f.status === 'geplant' || f.status === 'vorgeschlagen' ? (id, ziel) => aktion(() => sitzTauschen(be, f, snap.buchungen, id, ziel)) : undefined}
+              kofferraum={
+                f.status === 'geplant' || f.status === 'vorgeschlagen'
+                  ? (id, rein) => aktion(() => be.aendern('buchung', { id }, { kofferraum: rein }), rein ? 'Ab in den Kofferraum! 😄' : 'Wieder auf dem Sitz')
+                  : undefined
+              }
             />
             <div className="stapel" style={{ flex: 1, minWidth: 160, gap: 10 }}>
               <Bilderreihe snap={snap} f={f} />

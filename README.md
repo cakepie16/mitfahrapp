@@ -14,7 +14,7 @@ Edge Functions) · OpenRouteService · Leaflet + OpenStreetMap · GitHub Pages. 
    hinterlegen.
 2. **SQL Editor** → Inhalt von `supabase/migrations/0001_schema.sql` einfügen → **Run**.
    Danach genauso `supabase/migrations/0002_rechte.sql` (Zugriffsrechte für die Data API – sonst „permission denied for table profil“)
-   sowie `0003_rueckfrage.sql` (Nachrichten des Fahrers zu Anfragen) `0004_wegpunkte.sql` (feste Strecke) `0005_bahnhof.sql` (genaue Bahnhof-Koordinaten) `0006_sicherheit.sql` (Sicherheit, nur Google-Konten) `0007_pause.sql` (Pause/Ferien) und `0008_fahrtbewertung.sql` (Mitfahrer bewerten die Fahrt) ausführen.
+   sowie `0003_rueckfrage.sql` (Nachrichten des Fahrers zu Anfragen) `0004_wegpunkte.sql` (feste Strecke) `0005_bahnhof.sql` (genaue Bahnhof-Koordinaten) `0006_sicherheit.sql` (Sicherheit, nur Google-Konten) `0007_pause.sql` (Pause/Ferien) `0008_fahrtbewertung.sql` (Mitfahrer bewerten die Fahrt) und `0009_kofferraum.sql` (Kofferraum-Scherz) ausführen.
 3. Danach `supabase/admin.local.sql` ausführen. Sie trägt deine Admin-E-Mail serverseitig ein. Die Datei steht in
    `.gitignore` und kommt nicht ins öffentliche Repository. Die Vorlage dafür ist `admin.sql.example`.
 4. **Project Settings → API**: `Project URL` und `anon public` Key notieren.
