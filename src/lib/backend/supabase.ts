@@ -29,10 +29,22 @@ function fahrtNormal(f: Fahrt): Fahrt {
   };
 }
 
+// Der Bahnhof Marchtrenk war früher mit der Ortsmitte eingetragen. Alte Werte (in den
+// Einstellungen und in schon gestellten Anfragen) werden auf den echten Bahnhof umgebogen.
+const BAHNHOF_ALT = { lat: 48.1909, lng: 14.1127 };
+const BAHNHOF_NEU = { lat: 48.19922, lng: 14.09536 };
+function istAlterBahnhof(lat: unknown, lng: unknown): boolean {
+  return lat != null && lng != null && Math.abs(Number(lat) - BAHNHOF_ALT.lat) < 0.0005 && Math.abs(Number(lng) - BAHNHOF_ALT.lng) < 0.0005;
+}
+
 const NUM_BUCHUNG = ['umweg_km', 'umweg_min', 'extrakosten_eur', 'fahrzeit_min', 'strecke_km'] as const;
 function buchungNormal(b: Buchung): Buchung {
   const x = { ...b } as Record<string, unknown>;
   for (const k of NUM_BUCHUNG) if (x[k] != null) x[k] = Number(x[k]);
+  if (istAlterBahnhof(x.ziel_lat, x.ziel_lng)) {
+    x.ziel_lat = BAHNHOF_NEU.lat;
+    x.ziel_lng = BAHNHOF_NEU.lng;
+  }
   return x as unknown as Buchung;
 }
 
@@ -42,6 +54,11 @@ function einstellungenNormal(e: Record<string, unknown>): Einstellungen {
     if (typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v) && !['heimadresse', 'schuladresse', 'treffpunkt', 'standard_ziel', 'bruder_name'].includes(k)) {
       x[k] = Number(v);
     }
+  }
+  if (istAlterBahnhof(x.standard_ziel_lat, x.standard_ziel_lng)) {
+    x.standard_ziel_lat = BAHNHOF_NEU.lat;
+    x.standard_ziel_lng = BAHNHOF_NEU.lng;
+    if (x.standard_ziel === 'Bahnhof Marchtrenk') x.standard_ziel = 'Bahnhof Marchtrenk (Westbahnstraße 5)';
   }
   return x as unknown as Einstellungen;
 }
