@@ -15,6 +15,7 @@ export default function AdminStart() {
   const { be, aktion, jetzt } = useApp();
   const snap = useSnap();
   const e = snap.einstellungen!;
+  const heute = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Vienna' });
   const [konflikt, setKonflikt] = useState<Fahrt | null>(null);
   const kommende = snap.fahrten.filter((f) => addMin(abfahrt(f), 30) > jetzt);
   const naechste = kommende.find((f) => f.status === 'geplant');
@@ -43,6 +44,16 @@ export default function AdminStart() {
           <strong>Noch einrichten:</strong> {fehlt.join(', ')}.{' '}
           <Link href="/admin/einstellungen" className="fett">
             Jetzt erledigen →
+          </Link>
+        </div>
+      )}
+
+      {e.pause_von && (!e.pause_bis || e.pause_bis >= heute) && (
+        <div className="karte">
+          ⏸ Pause {e.pause_von > heute ? `ab ${datumText(e.pause_von)}` : 'aktiv'}
+          {e.pause_bis ? ` bis ${datumText(e.pause_bis)}` : ' bis auf Weiteres'} – keine neuen Vorschläge.{' '}
+          <Link href="/admin/einstellungen" className="fett">
+            Ändern →
           </Link>
         </div>
       )}

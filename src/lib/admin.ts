@@ -320,7 +320,7 @@ export async function synchronisieren(be: Backend, snap: Snapshot, erzwingen = f
     const neu: Partial<Fahrt>[] = [];
     for (let i = 0; i < VORSCHAU_TAGE; i++) {
       const d = tageAddieren(heute, i);
-      if (wochentag(d) > 5 || vorhanden.has(d)) continue;
+      if (wochentag(d) > 5 || vorhanden.has(d) || inPause(e, d)) continue;
       const ende = unterrichtsende('ich', d, a.stundenplan, a.stundenplanTage, a.quellen);
       if (!ende) continue;
       const zeit = minZuZeit(zeitZuMin(ende) + Math.min(5, Math.max(0, e.abfahrt_puffer_min)));
@@ -395,4 +395,9 @@ export async function synchronisieren(be: Backend, snap: Snapshot, erzwingen = f
 
 export function sitzName(b: Buchung | null, snap: Snapshot) {
   return b?.user_id ? vorname(snap.personen[b.user_id]?.name) : '';
+}
+
+/** Liegt der Tag in der Pause (z. B. Ferien)? Dann schlägt die App keine Fahrt vor. */
+export function inPause(e: Pick<Einstellungen, 'pause_von' | 'pause_bis'>, datum: string): boolean {
+  return !!e.pause_von && datum >= e.pause_von && (!e.pause_bis || datum <= e.pause_bis);
 }

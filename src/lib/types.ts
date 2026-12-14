@@ -83,6 +83,8 @@ export interface Einstellungen {
   abfahrt_puffer_min: number;
   plaetze_gesamt: number;
   wegpunkte?: Ort[] | null; // normale Strecke Schule → Zuhause führt über diese Punkte (in Fahrtrichtung)
+  pause_von?: string | null; // keine Fahrten vorschlagen ab diesem Tag (YYYY-MM-DD) …
+  pause_bis?: string | null; // … bis einschließlich diesem Tag (leer = bis auf Weiteres)
 }
 
 export interface Fahrt {

@@ -275,6 +275,27 @@ export default function EinstellungenSeite() {
       </div>
 
       <div className="karte stapel">
+        <h2 style={{ margin: 0 }}>Pause</h2>
+        <span className="klein leise">In dieser Zeit schlägt die App keine Fahrten vor, z. B. in den Ferien. Bereits geplante Fahrten bleiben.</span>
+        <div className="raster-2">
+          <label className="feld">
+            Keine Vorschläge ab
+            <input type="date" value={e.pause_von ?? ''} onChange={(x) => set('pause_von', x.target.value || null)} />
+          </label>
+          <label className="feld">
+            bis einschließlich
+            <input type="date" value={e.pause_bis ?? ''} min={e.pause_von ?? undefined} onChange={(x) => set('pause_bis', x.target.value || null)} />
+            <span className="klein leise">leer = bis auf Weiteres</span>
+          </label>
+        </div>
+        {(e.pause_von || e.pause_bis) && (
+          <button type="button" className="knopf leer klein" style={{ alignSelf: 'flex-start' }} onClick={() => { set('pause_von', null); set('pause_bis', null); }}>
+            Pause beenden
+          </button>
+        )}
+      </div>
+
+      <div className="karte stapel">
         <h2 style={{ margin: 0 }}>Kosten</h2>
         <div className="raster-2">
           <Zahl label="Verbrauch" einheit="l/100 km" schritt={0.1} wert={e.standard_verbrauch} setzen={(n) => set('standard_verbrauch', n)} />
