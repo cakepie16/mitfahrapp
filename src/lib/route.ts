@@ -27,8 +27,10 @@ export interface RoutenPlan {
   geschaetzt: boolean;
 }
 
-/** Zeit zum Aussteigen pro Halt */
+/** Zeit zum Aussteigen pro Halt – steigen mehrere an derselben Stelle aus, zählt sie nur einmal. */
 export const HALTEZEIT_MIN = 1;
+/** Ziele, die so nah beieinander liegen, sind derselbe Halt (z. B. alle zum Bahnhof). */
+const GLEICHER_HALT_KM = 0.15;
 /** Darunter gilt ein Ziel als „direkt auf der Strecke“. */
 const NULL_SCHWELLE_KM = 0.2;
 
@@ -90,8 +92,13 @@ export async function planeRoute(routing: Routing, weg: LatLng[], halte: Halt[])
     }
     return { km: nullen(Math.max(0, bestK)), min: Math.max(0, bestM) };
   });
+  // Wie oft wirklich angehalten wird: aufeinanderfolgende Ziele an derselben Stelle = ein Halt
+  const halteFolge = beste.filter((i) => i > k);
+  const neuerHalt = halteFolge.map((i, n) => n === 0 || m.km[halteFolge[n - 1]][i] >= GLEICHER_HALT_KM);
+  const anzahlHalte = neuerHalt.filter(Boolean).length;
+
   const umwegKm = nullen(Math.max(0, besteKm - basis.km));
-  const umwegMin = umwegKm === 0 ? 0 : Math.max(0, besteMin + HALTEZEIT_MIN * halte.length - basis.min);
+  const umwegMin = umwegKm === 0 ? 0 : Math.max(0, besteMin + HALTEZEIT_MIN * anzahlHalte - basis.min);
   const summeKm = einzel.reduce((x, e) => x + e.km, 0);
   const summeMin = einzel.reduce((x, e) => x + e.min, 0);
 
@@ -105,7 +112,7 @@ export async function planeRoute(routing: Routing, weg: LatLng[], halte: Halt[])
     t += m.min[vorher][i];
     vorher = i;
     if (i <= k) continue; // Wegpunkt
-    if (gehalten > 0) t += HALTEZEIT_MIN;
+    if (gehalten > 0 && neuerHalt[gehalten]) t += HALTEZEIT_MIN;
     const j = i - k - 1;
     const e = einzel[j];
     ergebnis.push({
@@ -122,7 +129,7 @@ export async function planeRoute(routing: Routing, weg: LatLng[], halte: Halt[])
 
   return {
     basis,
-    gesamt: { km: besteKm, min: besteMin + HALTEZEIT_MIN * halte.length },
+    gesamt: { km: besteKm, min: besteMin + HALTEZEIT_MIN * anzahlHalte },
     umwegKm,
     umwegMin,
     halte: ergebnis,

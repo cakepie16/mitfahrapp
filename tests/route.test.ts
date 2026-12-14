@@ -40,3 +40,21 @@ test('Ziel abseits wird an der günstigsten Stelle eingefügt, Wegpunkt bleibt d
   assert.deepEqual(plan.weg, [S, Z, V, H]);
   assert.equal(plan.halte[0].nr, 1);
 });
+
+test('Mehrere steigen an derselben Stelle aus: Haltezeit nur einmal', async () => {
+  const B = { lat: 5, lng: 0 }; // z. B. Bahnhof abseits der Strecke
+  const X = { lat: 10, lng: 5 }; // anderes Ziel
+  const halte = [
+    { id: 'a', pos: B },
+    { id: 'b', pos: B },
+    { id: 'c', pos: B },
+    { id: 'x', pos: X },
+  ];
+  const plan = await planeRoute(routing as never, [S, V, H], halte);
+  const amBahnhof = plan.halte.filter((h) => h.pos === B);
+  assert.equal(new Set(amBahnhof.map((h) => h.ankunftMin)).size, 1, 'alle am Bahnhof kommen gleichzeitig an');
+  const x = plan.halte.find((h) => h.id === 'x')!;
+  // nur 2 echte Halte → 2 Minuten Haltezeit insgesamt
+  assert.ok(Math.abs(plan.gesamt.min - (plan.gesamt.km + 2)) < 1e-9);
+  assert.ok(x.ankunftMin > amBahnhof[0].ankunftMin);
+});
