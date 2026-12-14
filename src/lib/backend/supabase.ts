@@ -1,6 +1,6 @@
 // Echter Betrieb: Supabase (PostgreSQL + Row Level Security, Auth mit Google, Storage, Edge Functions)
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { AdminDaten, Bewertung, Buchung, Einstellungen, Fahrt, Person, Profil, Snapshot } from '../types';
+import type { AdminDaten, Bewertung, Buchung, Einstellungen, Fahrt, FahrtBewertung, Person, Profil, Snapshot } from '../types';
 import { hhmm } from '../logic';
 import { edgeRouting, erstelleRouting } from '../routing';
 import { AppFehler, type Backend, type Tabelle } from './types';
@@ -138,7 +138,7 @@ export function supabaseBackend(url: string, anonKey: string, basePath: string):
     async laden(): Promise<Snapshot> {
       const id = await uid();
       const ich = pruefe(await sb.from('profil').select('*').eq('id', id).single()) as Profil;
-      const leer: Snapshot = { ich, meinBild: null, einstellungen: null, fahrten: [], buchungen: [], personen: {}, fahrerId: null, bruderBild: null, benachrichtigungen: [] };
+      const leer: Snapshot = { ich, meinBild: null, einstellungen: null, fahrten: [], buchungen: [], personen: {}, fahrerId: null, bruderBild: null, benachrichtigungen: [], fahrtBewertungen: [] };
       if (ich.status !== 'freigeschaltet') {
         leer.meinBild = (await signierteUrls([ich.profilbild_pfad])).get(ich.profilbild_pfad ?? '') ?? null;
         return leer;
@@ -150,6 +150,9 @@ export function supabaseBackend(url: string, anonKey: string, basePath: string):
         sb.from('buchung').select('*'),
         sb.from('benachrichtigung').select('*').eq('user_id', id).order('erstellt_am', { ascending: false }).limit(50),
       ]);
+      // Fahrt-Bewertungen: fehlt die Tabelle noch (Skript 0008 nicht ausgeführt), einfach leer lassen
+      const bew = await sb.from('fahrt_bewertung').select('*');
+      const fahrtBewertungen = bew.error ? [] : (bew.data as FahrtBewertung[]).map((b) => ({ ...b, sterne: Number(b.sterne) }));
       const einstellungen = einstellungenNormal(pruefe(einst));
       let alleBuchungen = (pruefe(buchungen) as Buchung[]).map(buchungNormal);
 
@@ -194,6 +197,7 @@ export function supabaseBackend(url: string, anonKey: string, basePath: string):
         fahrerId: personenRoh.find((p) => p.rolle === 'admin')?.id ?? null,
         bruderBild: einstellungen.bruder_bild_pfad ? urls.get(einstellungen.bruder_bild_pfad) ?? null : null,
         benachrichtigungen: pruefe(nachrichten) as Snapshot['benachrichtigungen'],
+        fahrtBewertungen,
         admin: adminDaten,
       };
     },
@@ -276,6 +280,9 @@ export function supabaseBackend(url: string, anonKey: string, basePath: string):
     },
     async binBeimAuto(buchungId, an) {
       pruefe(await sb.rpc('bin_beim_auto', { p_buchung: buchungId, p_an: an }));
+    },
+    async fahrtBewerten(fahrtId, sterne) {
+      pruefe(await sb.rpc('fahrt_bewerten', { p_fahrt: fahrtId, p_sterne: sterne }));
     },
     async gelesen(ids) {
       if (ids.length) pruefe(await sb.from('benachrichtigung').update({ gelesen: true }).in('id', ids));

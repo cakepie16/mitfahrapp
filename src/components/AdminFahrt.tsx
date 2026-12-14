@@ -247,6 +247,8 @@ export function AdminFahrtKarte({ f, offen = true }: { f: Fahrt; offen?: boolean
     .sort((a, b) => (b.entschieden_am ?? '').localeCompare(a.entschieden_am ?? ''))
     .filter((b, i, alle) => alle.findIndex((x) => x.user_id === b.user_id) === i);
   const bruder = f.bruder_faehrt_mit ? { name: e.bruder_name, bild: snap.bruderBild } : null;
+  const bewertungen = snap.fahrtBewertungen.filter((b) => b.fahrt_id === f.id);
+  const schnitt = bewertungen.length ? bewertungen.reduce((x, b) => x + b.sterne, 0) / bewertungen.length : null;
   const autoBruder = bruderSoll(snap, f);
 
   const bruderUmschalten = async (wert: 'mit' | 'ohne' | 'auto') => {
@@ -270,6 +272,14 @@ export function AdminFahrtKarte({ f, offen = true }: { f: Fahrt; offen?: boolean
           {f.status === 'vorgeschlagen' && <span className="marke grau">Vorschlag</span>}
           {f.status === 'abgesagt' && <span className="marke rot">abgesagt</span>}
           {f.status === 'abgeschlossen' && <span className="marke grau">gefahren</span>}
+          {schnitt != null && (
+            <span
+              className="marke schwarz"
+              title={bewertungen.map((b) => `${snap.personen[b.user_id]?.name ?? '?'}: ${b.sterne} Sterne`).join('\n')}
+            >
+              ★ {schnitt.toLocaleString('de-AT', { maximumFractionDigits: 1 })} · {bewertungen.length} Bewertung{bewertungen.length > 1 ? 'en' : ''}
+            </span>
+          )}
           {(f.status === 'geplant' || f.status === 'vorgeschlagen') && <FreiText f={f} snap={snap} />}
           {anfragen.length > 0 && <span className="marke schwarz">{anfragen.length} neue Anfrage{anfragen.length > 1 ? 'n' : ''}</span>}
         </div>

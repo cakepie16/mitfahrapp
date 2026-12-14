@@ -37,6 +37,12 @@ export default function AdminStatistik() {
 
   const g = zeitraumGrenzen(z, new Date(), snap.fahrten[0]?.datum);
   const basis = { fahrten: snap.fahrten, buchungen: snap.buchungen, von: g.von, bis: g.bis };
+  const fahrtDatum = new Map(snap.fahrten.map((f) => [f.id, f.datum]));
+  const fahrtBew = snap.fahrtBewertungen.filter((b) => {
+    const d = fahrtDatum.get(b.fahrt_id);
+    return !!d && (!g.von || d >= g.von) && (!g.bis || d <= g.bis);
+  });
+  const fahrtSchnitt = fahrtBew.length ? fahrtBew.reduce((x, b) => x + b.sterne, 0) / fahrtBew.length : null;
   const mitfahrer = a.profile.filter((p) => p.rolle === 'mitfahrer' && p.status !== 'wartend' && p.status !== 'abgelehnt');
   const heimweg = (id: string | null) => a.profile.find((p) => p.id === id)?.heimweg_min_ohne_auto ?? null;
 
@@ -117,6 +123,10 @@ export default function AdminStatistik() {
         <Kachel zahl={km(gesamt.umwegKm)} was="Gesamtumweg" />
         <Kachel zahl={euro(gesamt.kosten)} was="Extrakosten" />
         <Kachel zahl={gesamt.auslastung.toLocaleString('de-AT', { maximumFractionDigits: 1 })} was="belegte Plätze pro Fahrt (Ø)" />
+        <Kachel
+          zahl={fahrtSchnitt == null ? '–' : `★ ${fahrtSchnitt.toLocaleString('de-AT', { maximumFractionDigits: 1 })}`}
+          was={fahrtBew.length ? `Bewertung deiner Fahrten (${fahrtBew.length}×)` : 'noch keine Fahrt-Bewertungen'}
+        />
       </div>
 
       <div className="karte">

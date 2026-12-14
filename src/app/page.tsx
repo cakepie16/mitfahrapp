@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useApp, useSnap } from '@/components/AppContext';
 import { MitfahrerFahrtKarte } from '@/components/FahrtKarte';
+import { FahrtenBewerten } from '@/components/FahrtBewerten';
 import { Leer } from '@/components/Ui';
 import { AutoSeite } from '@/components/Auto';
 import { abfahrt, addMin } from '@/lib/logic';
@@ -29,6 +30,7 @@ export default function FahrtenSeite() {
         <span className="leise klein">Wann fährst du mit?</span>
       </div>
       <div className="stapel">
+        <FahrtenBewerten />
         {kommende.length === 0 && (
           <Leer bild={<div style={{ maxWidth: 200, margin: '0 auto' }}><AutoSeite raederDrehen={false} /></div>} titel="Gerade keine Fahrten geplant" text="Das Auto macht Pause. Schau später nochmal vorbei!" />
         )}

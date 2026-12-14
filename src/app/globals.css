@@ -728,6 +728,24 @@ table.tabelle {
   width: 20px;
   height: 20px;
 }
+.fahrt-sterne {
+  gap: 4px;
+  align-items: center;
+}
+.fahrt-sterne > span {
+  line-height: 0;
+  padding: 2px;
+}
+.fahrt-sterne .fest {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.fahrt-sterne button svg {
+  transition: transform 0.15s ease;
+}
+.fahrt-sterne button:hover svg {
+  transform: scale(1.15);
+}
 
 /* ---------- Animationen ---------- */
 

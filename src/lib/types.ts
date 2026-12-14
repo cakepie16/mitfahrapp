@@ -191,7 +191,17 @@ export interface Snapshot {
   fahrerId: string | null;
   bruderBild: string | null;
   benachrichtigungen: Benachrichtigung[];
+  fahrtBewertungen: FahrtBewertung[]; // Mitfahrer: die eigenen; Fahrer: alle
   admin?: AdminDaten;
+}
+
+/** Bewertung einer Autofahrt durch einen Mitfahrer (4 oder 5 Sterne) */
+export interface FahrtBewertung {
+  fahrt_id: string;
+  user_id: string;
+  sterne: number;
+  erstellt_am: string;
+  geaendert_am: string;
 }
 
 export interface Ort extends LatLng {

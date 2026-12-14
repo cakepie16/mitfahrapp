@@ -66,6 +66,7 @@ export interface Backend {
   anfrageAendern(buchungId: string, a: AnfrageAenderung): Promise<Buchung>;
   zurueckziehen(buchungId: string): Promise<Buchung>;
   binBeimAuto(buchungId: string, an: boolean): Promise<void>;
+  fahrtBewerten(fahrtId: string, sterne: number): Promise<void>;
   gelesen(ids: string[]): Promise<void>;
 
   // Admin (Row Level Security erlaubt diese Zugriffe nur dem Admin)

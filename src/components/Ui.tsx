@@ -46,6 +46,33 @@ export function Dialog({ offen, schliessen, titel, children }: { offen: boolean;
   );
 }
 
+/** Kleinste wählbare Sternezahl bei der Fahrt-Bewertung – die Sterne darunter sind fest. */
+export const FAHRT_STERNE_MIN = 4;
+
+/**
+ * Sterne-Leiste für die Fahrt-Bewertung: fünf Sterne, die unteren drei sind immer voll und
+ * nicht anklickbar – wählen kann man nur 4 oder 5 Sterne.
+ */
+export function FahrtSterne({ wert, aendern, groesse = 30 }: { wert: number | null; aendern?: (n: number) => void; groesse?: number }) {
+  const fest = FAHRT_STERNE_MIN - 1;
+  const w = wert ?? fest;
+  return (
+    <span className="sterne fahrt-sterne" role="group" aria-label={wert == null ? 'noch nicht bewertet' : `${wert} von 5 Sternen`}>
+      {[1, 2, 3, 4, 5].map((n) =>
+        aendern && n > fest ? (
+          <button key={n} type="button" onClick={() => aendern(n)} aria-label={`${n} Sterne`} aria-pressed={wert === n} title={`${n} Sterne`}>
+            <IconStern voll={n <= w} style={{ width: groesse, height: groesse }} />
+          </button>
+        ) : (
+          <span key={n} className={n <= fest ? 'fest' : undefined} aria-hidden="true">
+            <IconStern voll={n <= w} style={{ width: groesse, height: groesse }} />
+          </span>
+        ),
+      )}
+    </span>
+  );
+}
+
 export function Sterne({ wert, aendern, groesse = 20 }: { wert: number | null; aendern?: (n: number) => void; groesse?: number }) {
   const w = wert ?? 0;
   return (
