@@ -1,6 +1,6 @@
 // Echter Betrieb: Supabase (PostgreSQL + Row Level Security, Auth mit Google, Storage, Edge Functions)
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { AdminDaten, Bewertung, Buchung, Einstellungen, Fahrt, FahrerDaten, FahrtBewertung, Person, Profil, Snapshot } from '../types';
+import type { AdminDaten, Bewertung, Buchung, Einstellungen, Fahrt, FahrerDaten, FahrtBewertung, FahrtBild, Person, Profil, Snapshot } from '../types';
 import { hhmm } from '../logic';
 import { edgeRouting, erstelleRouting } from '../routing';
 import { AppFehler, type Backend, type Tabelle } from './types';
@@ -92,7 +92,8 @@ export function supabaseBackend(url: string, anonKey: string, basePath: string):
 
   async function ordnerLeeren(ordner: string, ausser?: string) {
     const { data } = await sb.storage.from(BUCKET).list(ordner);
-    const weg = (data ?? []).map((f) => `${ordner}/${f.name}`).filter((p) => p !== ausser);
+    // nur Dateien – Unterordner wie „fahrten/“ (Fotos von Fahrten) bleiben unberührt
+    const weg = (data ?? []).filter((f) => f.id).map((f) => `${ordner}/${f.name}`).filter((p) => p !== ausser);
     if (weg.length) await sb.storage.from(BUCKET).remove(weg);
   }
 
@@ -138,7 +139,7 @@ export function supabaseBackend(url: string, anonKey: string, basePath: string):
     async laden(): Promise<Snapshot> {
       const id = await uid();
       const ich = pruefe(await sb.from('profil').select('*').eq('id', id).single()) as Profil;
-      const leer: Snapshot = { ich, meinBild: null, einstellungen: null, fahrten: [], buchungen: [], personen: {}, fahrerId: null, bruderBild: null, benachrichtigungen: [], fahrtBewertungen: [], fahrer: [], mitfahrerKennzahlen: {} };
+      const leer: Snapshot = { ich, meinBild: null, einstellungen: null, fahrten: [], buchungen: [], personen: {}, fahrerId: null, bruderBild: null, benachrichtigungen: [], fahrtBewertungen: [], fahrtBilder: [], fahrer: [], mitfahrerKennzahlen: {} };
       if (ich.status !== 'freigeschaltet') {
         leer.meinBild = (await signierteUrls([ich.profilbild_pfad])).get(ich.profilbild_pfad ?? '') ?? null;
         return leer;
@@ -153,6 +154,9 @@ export function supabaseBackend(url: string, anonKey: string, basePath: string):
       // Fahrt-Bewertungen: fehlt die Tabelle noch (Skript 0008 nicht ausgeführt), einfach leer lassen
       const bew = await sb.from('fahrt_bewertung').select('*');
       const fahrtBewertungen = bew.error ? [] : (bew.data as FahrtBewertung[]).map((b) => ({ ...b, sterne: Number(b.sterne) }));
+      // Fotos der Fahrten: fehlt die Tabelle noch (Skript 0013 nicht ausgeführt), einfach leer lassen
+      const fb = await sb.from('fahrt_bild').select('*').order('erstellt_am');
+      const fotoZeilen = fb.error ? [] : (fb.data as Omit<FahrtBild, 'url'>[]);
       // Weitere Fahrer: fehlt die Tabelle noch (Skript 0012 nicht ausgeführt), einfach leer lassen
       const fr = await sb.from('fahrer').select('*');
       const fahrer = fr.error ? [] : (fr.data as Record<string, unknown>[]).map((z) => einstellungenNormal(z) as unknown as FahrerDaten);
@@ -195,7 +199,8 @@ export function supabaseBackend(url: string, anonKey: string, basePath: string):
         alleBuchungen = [...alleBuchungen, ...fremde];
       }
 
-      const urls = await signierteUrls([...personenRoh.map((p) => p.profilbild_pfad), einstellungen.bruder_bild_pfad]);
+      const urls = await signierteUrls([...personenRoh.map((p) => p.profilbild_pfad), einstellungen.bruder_bild_pfad, ...fotoZeilen.map((x) => x.pfad)]);
+      const fahrtBilder: FahrtBild[] = fotoZeilen.map((x) => ({ ...x, url: urls.get(x.pfad) ?? null }));
       const personen: Record<string, Person> = {};
       for (const p of personenRoh) personen[p.id] = { id: p.id, name: p.name ?? '?', bild: p.profilbild_pfad ? urls.get(p.profilbild_pfad) ?? null : null };
 
@@ -210,6 +215,7 @@ export function supabaseBackend(url: string, anonKey: string, basePath: string):
         bruderBild: einstellungen.bruder_bild_pfad ? urls.get(einstellungen.bruder_bild_pfad) ?? null : null,
         benachrichtigungen: pruefe(nachrichten) as Snapshot['benachrichtigungen'],
         fahrtBewertungen,
+        fahrtBilder,
         fahrer,
         mitfahrerKennzahlen,
         admin: adminDaten,
@@ -223,7 +229,7 @@ export function supabaseBackend(url: string, anonKey: string, basePath: string):
         t = setTimeout(cb, 400);
       };
       const kanal = sb.channel(`aenderungen-${Math.random().toString(36).slice(2)}`);
-      for (const table of ['fahrt', 'buchung', 'benachrichtigung', 'profil', 'fahrer']) {
+      for (const table of ['fahrt', 'buchung', 'benachrichtigung', 'profil', 'fahrer', 'fahrt_bild']) {
         kanal.on('postgres_changes', { event: '*', schema: 'public', table }, spaeter);
       }
       kanal.subscribe();
@@ -252,6 +258,7 @@ export function supabaseBackend(url: string, anonKey: string, basePath: string):
     async kontoLoeschen() {
       const id = await uid();
       await ordnerLeeren(id);
+      await ordnerLeeren(`${id}/fahrten`);
       pruefe(await sb.rpc('konto_loeschen'));
       await sb.auth.signOut();
     },
@@ -294,6 +301,23 @@ export function supabaseBackend(url: string, anonKey: string, basePath: string):
     },
     async binBeimAuto(buchungId, an) {
       pruefe(await sb.rpc('bin_beim_auto', { p_buchung: buchungId, p_an: an }));
+    },
+    async fahrtBildHochladen(fahrtId, blob) {
+      const id = await uid();
+      const pfad = `${id}/fahrten/${fahrtId}-${Date.now()}.jpg`;
+      pruefe(await sb.storage.from(BUCKET).upload(pfad, blob, { contentType: 'image/jpeg' }));
+      const r = await sb.rpc('fahrt_bild_setzen', { p_fahrt: fahrtId, p_pfad: pfad });
+      if (r.error) {
+        await sb.storage.from(BUCKET).remove([pfad]); // Datei wieder weg, wenn der Eintrag nicht klappt
+        pruefe(r);
+      }
+      const alt = r.data as string | null;
+      if (alt && alt !== pfad) await sb.storage.from(BUCKET).remove([alt]);
+    },
+    async fahrtBildLoeschen(fahrtId, userId) {
+      const id = userId ?? (await uid()); // fremde Fotos darf nur der Admin löschen (RLS)
+      const r = pruefe(await sb.from('fahrt_bild').delete().eq('fahrt_id', fahrtId).eq('user_id', id).select('pfad')) as { pfad: string }[];
+      if (r.length) await sb.storage.from(BUCKET).remove(r.map((x) => x.pfad));
     },
     async fahrtBewerten(fahrtId, sterne) {
       pruefe(await sb.rpc('fahrt_bewerten', { p_fahrt: fahrtId, p_sterne: sterne }));

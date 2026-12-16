@@ -2,6 +2,7 @@
 
 import { useApp, useSnap } from './AppContext';
 import { FahrtSterne } from './Ui';
+import { FahrtFotos } from './FahrtFotos';
 import { abfahrt, addMin, datumText, hhmm } from '@/lib/logic';
 
 const FENSTER_TAGE = 14; // so lange nach der Fahrt kann man bewerten (wie in der Datenbank)
@@ -39,6 +40,7 @@ export function FahrtenBewerten() {
             </span>
             <FahrtSterne wert={bew?.sterne ?? null} aendern={(n) => aktion(() => be.fahrtBewerten(f.id, n), bew ? 'Bewertung geändert' : 'Danke!')} />
             {!bew && <span className="klein leise">Tippe auf den 4. oder 5. Stern.</span>}
+            <FahrtFotos f={f} kompakt />
           </div>
         );
       })}

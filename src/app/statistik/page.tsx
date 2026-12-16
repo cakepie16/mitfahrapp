@@ -1,6 +1,10 @@
 'use client';
 
+import { useState } from 'react';
 import { useSnap } from '@/components/AppContext';
+import { Dialog } from '@/components/Ui';
+import { FahrtFotos, kannFotoHochladen } from '@/components/FahrtFotos';
+import type { Fahrt } from '@/lib/types';
 import { DosenRechnung, Kachel, ZeitraumAuswahl, useZeitraum } from '@/components/Statistik';
 import { zeitraumGrenzen } from '@/lib/zeitraum';
 import { eigeneStatistik, kmVergleich } from '@/lib/stats';
@@ -8,6 +12,7 @@ import { datumText, dauerText, euro, km, zuverlaessigkeit } from '@/lib/logic';
 import Link from 'next/link';
 
 export default function EigeneStatistikSeite() {
+  const [fotoFahrt, setFotoFahrt] = useState<Fahrt | null>(null);
   const snap = useSnap();
   const [z, setZ] = useZeitraum();
   const erstes = snap.fahrten[0]?.datum;
@@ -62,6 +67,7 @@ export default function EigeneStatistikSeite() {
                 <tr>
                   <th>Datum</th>
                   <th className="zahl">ungefähre Kosten</th>
+                  <th className="zahl">Fotos</th>
                 </tr>
               </thead>
               <tbody>
@@ -69,6 +75,18 @@ export default function EigeneStatistikSeite() {
                   <tr key={x.fahrtId}>
                     <td>{datumText(x.datum, undefined, true)} {x.datum.slice(0, 4)}</td>
                     <td className="zahl">{x.kosten < 0.05 ? 'fast nix' : euro(Math.round(x.kosten * 10) / 10, true)}</td>
+                    <td className="zahl">
+                      {(() => {
+                        const f = snap.fahrten.find((y) => y.id === x.fahrtId);
+                        const n = snap.fahrtBilder.filter((b) => b.fahrt_id === x.fahrtId).length;
+                        if (!f || (!n && !kannFotoHochladen(snap, f))) return n || '–';
+                        return (
+                          <button type="button" className="knopf leer klein" onClick={() => setFotoFahrt(f)} aria-label="Fotos der Fahrt">
+                            📷 {n || '+'}
+                          </button>
+                        );
+                      })()}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -77,6 +95,9 @@ export default function EigeneStatistikSeite() {
         )}
         <p className="klein leise" style={{ margin: '8px 0 0' }}>Nur eine Schätzung zur Info – es gibt keine Abrechnung und niemand muss etwas zahlen.</p>
       </div>
+      <Dialog offen={!!fotoFahrt} schliessen={() => setFotoFahrt(null)} titel="Fotos von der Fahrt">
+        {fotoFahrt && <FahrtFotos f={fotoFahrt} />}
+      </Dialog>
     </div>
   );
 }

@@ -207,12 +207,22 @@ export interface Snapshot {
   bruderBild: string | null;
   benachrichtigungen: Benachrichtigung[];
   fahrtBewertungen: FahrtBewertung[]; // Mitfahrer: die eigenen; Fahrer: die ihrer Fahrten; Admin: alle
+  fahrtBilder: FahrtBild[]; // Fotos der Fahrten, bei denen man dabei war bzw. die man fährt
   fahrer: FahrerDaten[]; // weitere Fahrer (Mitfahrer: aktive; eigene Zeile immer; Admin: alle)
   mitfahrerKennzahlen: Record<string, MitfahrerKennzahl>; // für Fahrer: Zuverlässigkeit usw. ihrer Mitfahrer
   admin?: AdminDaten;
 }
 
 export type FahrerStatus = 'beantragt' | 'aktiv' | 'gesperrt';
+
+/** Foto eines Mitfahrers von einer Fahrt (eines pro Person und Fahrt) */
+export interface FahrtBild {
+  fahrt_id: string;
+  user_id: string;
+  pfad: string;
+  erstellt_am: string;
+  url: string | null; // signierte Adresse zum Anzeigen
+}
 
 /** Fahrer-Einstellungen, die jeder Fahrer selbst festlegt (gleiche Namen wie in Einstellungen) */
 export const FAHRER_FELDER = [

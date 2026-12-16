@@ -20,6 +20,7 @@ import { useApp, useSnap } from './AppContext';
 import { autoNameZeigen, autoVon } from '@/lib/auto';
 import { fahrerName, fahrtEinstellungen } from '@/lib/fahrer';
 import { Sitzplan, type SitzPerson } from './Sitzplan';
+import { FahrtFotos } from './FahrtFotos';
 import { Avatar, useBestaetigen } from './Ui';
 import { RoutenAnsicht } from './Route';
 import { BuchenDialog } from './BuchenDialog';
@@ -176,6 +177,7 @@ export function MitfahrerFahrtKarte({ f, ersteKarte }: { f: Fahrt; ersteKarte: b
           <Bilderreihe snap={snap} f={f} />
           {meine?.status === 'abgelehnt' && meine.begruendung && <p className="klein" style={{ margin: 0 }}>„{meine.begruendung}“</p>}
           {meine?.status === 'angenommen' && <p className="klein" style={{ margin: 0 }}>Einsteigen bitte! Ziel: {meine.zieladresse}</p>}
+          {meine?.status === 'angenommen' && <FahrtFotos f={f} />}
           {aktiv && meine.status !== 'angenommen' && meine.rueckfrage && (
             <div className="kachel hinweis" style={{ padding: '8px 10px' }}>
               <div className="klein leise">Nachricht vom Fahrer</div>

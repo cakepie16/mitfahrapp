@@ -21,6 +21,7 @@ import {
 import { ablehnungZuruecknehmen, anfrageEntscheiden, abschlussSetzen, rueckfrageSenden, bruderSetzen, belegtePlaetze, fahrtAutoSetzen, bruderSoll, fahrtAbsagen, fahrtBestaetigen, fahrtVerschieben, fahrtVerwerfen, sitzTauschen } from '@/lib/admin';
 import { useApp, useSnap } from './AppContext';
 import { Sitzplan } from './Sitzplan';
+import { FahrtFotos } from './FahrtFotos';
 import { autoListe, autoVon } from '@/lib/auto';
 import { fahrerName, fahrtEinstellungen, istAdminFahrt } from '@/lib/fahrer';
 import { Bilderreihe, FreiText, fahrerPerson, sitzPersonen } from './FahrtKarte';
@@ -346,6 +347,7 @@ export function AdminFahrtKarte({ f, offen = true }: { f: Fahrt; offen?: boolean
             />
             <div className="stapel" style={{ flex: 1, minWidth: 160, gap: 10 }}>
               <Bilderreihe snap={snap} f={f} />
+              <FahrtFotos f={f} />
               {(f.status === 'geplant' || f.status === 'vorgeschlagen') && !vorbei && (
                 <>
                   {autos.length > 1 && (
