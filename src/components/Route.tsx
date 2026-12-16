@@ -6,6 +6,7 @@ import type { Buchung, Fahrt, LatLng, Snapshot } from '@/lib/types';
 import { abfahrt, addMin, belegtSitz, km, pad, vorname } from '@/lib/logic';
 import { planeRoute, type RoutenPlan } from '@/lib/route';
 import { startZiel } from '@/lib/admin';
+import { fahrtEinstellungen } from '@/lib/fahrer';
 import { useApp } from './AppContext';
 import { RoutenKarte, type KartenHalt } from './RoutenKarte';
 import { Avatar } from './Ui';
@@ -23,7 +24,7 @@ export function haltePerson(snap: Snapshot, b: Buchung) {
 export function useRoutenPlan(f: Fahrt, vorschau?: { id: string; pos: LatLng } | null) {
   const { be, snap } = useApp();
   const [plan, setPlan] = useState<RoutenPlan | null>(null);
-  const sz = startZiel(snap!.einstellungen);
+  const sz = startZiel(fahrtEinstellungen(snap!, f));
   const halte = snap!.buchungen
     .filter((b) => b.fahrt_id === f.id && belegtSitz(b) && b.ziel_lat != null && b.ziel_lng != null)
     .map((b) => ({ id: b.id, pos: { lat: b.ziel_lat!, lng: b.ziel_lng! } }));

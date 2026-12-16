@@ -5,6 +5,7 @@ import type { Buchung, Fahrt, Ort, ZielTyp } from '@/lib/types';
 import { datumText, hhmm, km } from '@/lib/logic';
 import { einzelUmweg } from '@/lib/route';
 import { startZiel } from '@/lib/admin';
+import { fahrtEinstellungen } from '@/lib/fahrer';
 import { AppFehler, fehlerText } from '@/lib/backend';
 import { useApp, useSnap } from './AppContext';
 import { Dialog } from './Ui';
@@ -15,7 +16,7 @@ import { RoutenAnsicht } from './Route';
 export function BuchenDialog({ f, warteliste, schliessen, bearbeiten }: { f: Fahrt; warteliste: boolean; schliessen: () => void; bearbeiten?: Buchung }) {
   const { be, neuLaden, toast } = useApp();
   const snap = useSnap();
-  const e = snap.einstellungen!;
+  const e = fahrtEinstellungen(snap, f)!;
   const ich = snap.ich;
   const [typ, setTyp] = useState<ZielTyp>(bearbeiten?.ziel_typ ?? 'bahnhof');
   const [andere, setAndere] = useState<Ort | null>(

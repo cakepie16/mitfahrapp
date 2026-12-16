@@ -22,6 +22,7 @@ import { ablehnungZuruecknehmen, anfrageEntscheiden, abschlussSetzen, rueckfrage
 import { useApp, useSnap } from './AppContext';
 import { Sitzplan } from './Sitzplan';
 import { autoListe, autoVon } from '@/lib/auto';
+import { fahrerName, fahrtEinstellungen, istAdminFahrt } from '@/lib/fahrer';
 import { Bilderreihe, FreiText, fahrerPerson, sitzPersonen } from './FahrtKarte';
 import { RoutenAnsicht } from './Route';
 import { Avatar, Dialog, Sterne } from './Ui';
@@ -32,6 +33,11 @@ export function usePersonInfo() {
   const e = snap.einstellungen!;
   const datum = (id: string) => snap.fahrten.find((f) => f.id === id)?.datum;
   return (userId: string | null) => {
+    // Fahrer (nicht Admin) sehen nicht alle Buchungen – ihre Kennzahlen kommen vom Server
+    const k = !snap.admin && userId ? snap.mitfahrerKennzahlen[userId] : undefined;
+    if (!snap.admin) {
+      return { person: userId ? snap.personen[userId] : null, sterne: null, zuv: k?.zuverlaessigkeit ?? 100, punkte: k?.punkte ?? 0, bisher: k?.gefahren ?? 0 };
+    }
     const eigene = snap.buchungen.filter((b) => b.user_id === userId);
     const zuv = zuverlaessigkeit(eigene, datum, new Date());
     const sterne = userId ? snap.admin?.bewertungen[userId]?.sterne ?? null : null;
@@ -54,7 +60,7 @@ function AnfrageZeile({ b, f, voll }: { b: Buchung; f: Fahrt; voll: boolean }) {
   const [frageOffen, setFrageOffen] = useState(false);
   const [frage, setFrage] = useState('');
   const geaendert = !!b.geaendert_am && (!b.rueckfrage_am || b.geaendert_am > b.rueckfrage_am);
-  const kosten = extrakosten(b.umweg_km ?? 0, kostenParameter(f, snap.einstellungen!));
+  const kosten = extrakosten(b.umweg_km ?? 0, kostenParameter(f, fahrtEinstellungen(snap, f)!));
   const warte = b.status === 'warteliste';
   return (
     <div className="kachel stapel" style={{ gap: 8 }}>
@@ -234,7 +240,8 @@ export function BruderKonfliktDialog({ f, schliessen, manuell = true }: { f: Fah
 export function AdminFahrtKarte({ f, offen = true }: { f: Fahrt; offen?: boolean }) {
   const { be, aktion, jetzt } = useApp();
   const snap = useSnap();
-  const e = snap.einstellungen!;
+  const e = fahrtEinstellungen(snap, f)!;
+  const adminFahrt = istAdminFahrt(f);
   const [dialog, setDialog] = useState<null | 'spaeter' | 'absagen' | 'bruder'>(null);
   const [aufgeklappt, setAufgeklappt] = useState(offen);
   const vonFahrt = snap.buchungen.filter((b) => b.fahrt_id === f.id);
@@ -252,7 +259,7 @@ export function AdminFahrtKarte({ f, offen = true }: { f: Fahrt; offen?: boolean
   const auto = autoVon(e, f);
   const bewertungen = snap.fahrtBewertungen.filter((b) => b.fahrt_id === f.id);
   const schnitt = bewertungen.length ? bewertungen.reduce((x, b) => x + b.sterne, 0) / bewertungen.length : null;
-  const autoBruder = bruderSoll(snap, f);
+  const autoBruder = adminFahrt && snap.admin ? bruderSoll(snap, f) : false;
 
   const bruderUmschalten = async (wert: 'mit' | 'ohne' | 'auto') => {
     const mit = wert === 'auto' ? autoBruder : wert === 'mit';
@@ -268,7 +275,8 @@ export function AdminFahrtKarte({ f, offen = true }: { f: Fahrt; offen?: boolean
           <div className="reihe" style={{ gap: 6 }}>
             <IconUhr style={{ width: 18, height: 18 }} />
             <strong style={{ fontSize: '1.1rem' }}>{hhmm(f.abfahrtszeit)}</strong>
-            {f.quelle === 'manuell' && <span className="marke grau">von Hand</span>}
+            {f.quelle === 'manuell' && adminFahrt && <span className="marke grau">von Hand</span>}
+            {!adminFahrt && snap.ich.rolle === 'admin' && <span className="marke schwarz">Fahrer: {fahrerName(snap, f)}</span>}
             {autos.length > 1 && <span className="marke grau">{auto.name}</span>}
           </div>
         </div>
@@ -309,7 +317,7 @@ export function AdminFahrtKarte({ f, offen = true }: { f: Fahrt; offen?: boolean
         <div className="stapel">
           <div className="reihe" style={{ alignItems: 'flex-start', gap: 16 }}>
             <Sitzplan
-              fahrer={fahrerPerson(snap)}
+              fahrer={fahrerPerson(snap, f)}
               bruder={bruder}
               sitze={sitzPersonen(snap, f)}
               plaetze={f.plaetze_gesamt}
@@ -344,17 +352,19 @@ export function AdminFahrtKarte({ f, offen = true }: { f: Fahrt; offen?: boolean
                       </select>
                     </label>
                   )}
-                  <label className="feld klein">
-                    {e.bruder_name}
-                    <select
-                      value={f.bruder_manuell_gesetzt ? (f.bruder_faehrt_mit ? 'mit' : 'ohne') : 'auto'}
-                      onChange={(x) => bruderUmschalten(x.target.value as 'mit' | 'ohne' | 'auto')}
-                    >
-                      <option value="auto">automatisch ({autoBruder ? 'fährt mit' : 'fährt nicht mit'})</option>
-                      <option value="mit">fährt mit</option>
-                      <option value="ohne">fährt nicht mit</option>
-                    </select>
-                  </label>
+                  {adminFahrt && snap.admin && (
+                    <label className="feld klein">
+                      {e.bruder_name}
+                      <select
+                        value={f.bruder_manuell_gesetzt ? (f.bruder_faehrt_mit ? 'mit' : 'ohne') : 'auto'}
+                        onChange={(x) => bruderUmschalten(x.target.value as 'mit' | 'ohne' | 'auto')}
+                      >
+                        <option value="auto">automatisch ({autoBruder ? 'fährt mit' : 'fährt nicht mit'})</option>
+                        <option value="mit">fährt mit</option>
+                        <option value="ohne">fährt nicht mit</option>
+                      </select>
+                    </label>
+                  )}
                   {f.status === 'geplant' && (
                     <div className="reihe" style={{ gap: 6 }}>
                       <button className="knopf klein" onClick={() => setDialog('spaeter')}>

@@ -9,11 +9,12 @@ import { Anmelden } from './Anmelden';
 import { Willkommen, profilVollstaendig } from './Willkommen';
 import { Dialog, Laden, Leer } from './Ui';
 import { AutoSeite } from './Auto';
+import { binFahrer } from '@/lib/fahrer';
 import { IconAuto, IconGlocke, IconLeute, IconListe, IconPerson, IconStatistik, IconZahnrad } from './Icons';
 
 const ohneSlash = (p: string) => (p.length > 1 ? p.replace(/\/$/, '') : p);
 
-function Navi({ admin }: { admin: boolean }) {
+function Navi({ admin, fahrer }: { admin: boolean; fahrer: boolean }) {
   const pfad = ohneSlash(usePathname() || '/');
   const eintraege = admin
     ? [
@@ -25,6 +26,7 @@ function Navi({ admin }: { admin: boolean }) {
       ]
     : [
         { href: '/', text: 'Fahrten', icon: <IconAuto /> },
+        ...(fahrer ? [{ href: '/fahrer', text: 'Ich fahre', icon: <IconListe /> }] : []),
         { href: '/statistik', text: 'Statistik', icon: <IconStatistik /> },
         { href: '/profil', text: 'Profil', icon: <IconPerson /> },
       ];
@@ -32,7 +34,12 @@ function Navi({ admin }: { admin: boolean }) {
     <nav className="navi" aria-label="Hauptnavigation">
       <div className="navi-innen">
         {eintraege.map((e) => (
-          <Link key={e.href} href={e.href} className={pfad === e.href ? 'aktiv' : ''} aria-current={pfad === e.href ? 'page' : undefined}>
+          <Link
+          key={e.href}
+          href={e.href}
+          className={pfad === e.href || (e.href === '/fahrer' && pfad.startsWith('/fahrer/')) ? 'aktiv' : ''}
+          aria-current={pfad === e.href ? 'page' : undefined}
+        >
             {e.icon}
             {e.text}
           </Link>
@@ -162,7 +169,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
       </header>
       <main className="app">{startFertig ? inhalt : null}</main>
-      {startFertig && zeigeNavi && <Navi admin={admin} />}
+      {startFertig && zeigeNavi && <Navi admin={admin} fahrer={!!snap && binFahrer(snap)} />}
     </>
   );
 }

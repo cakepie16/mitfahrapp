@@ -8,6 +8,7 @@ import { IconDownload } from '@/components/Icons';
 import { zeitraumGrenzen, raster } from '@/lib/zeitraum';
 import { csv, diagrammReihen, gesamtUebersicht, KENNZAHL_NAMEN, mitfahrerDesMonats, mitfahrerZeilen, type Kennzahl, type MitfahrerZeile } from '@/lib/stats';
 import { dauerText, euro, km, ranglistenPunkte } from '@/lib/logic';
+import { fahrerName } from '@/lib/fahrer';
 
 type Spalte = keyof MitfahrerZeile;
 const SPALTEN: { key: Spalte; text: string; zahl?: boolean }[] = [
@@ -35,9 +36,13 @@ export default function AdminStatistik() {
   const [auswahl, setAuswahl] = useState<string[] | null>(null);
   const [filterOffen, setFilterOffen] = useState(false);
 
-  const g = zeitraumGrenzen(z, new Date(), snap.fahrten[0]?.datum);
-  const basis = { fahrten: snap.fahrten, buchungen: snap.buchungen, von: g.von, bis: g.bis };
-  const fahrtDatum = new Map(snap.fahrten.map((f) => [f.id, f.datum]));
+  // Wessen Fahrten zählen: meine (Standard), die eines anderen Fahrers oder alle
+  const [wer, setWer] = useState<string>('ich');
+  const andereFahrer = [...new Set(snap.fahrten.map((f) => f.fahrer_id).filter((x): x is string => !!x))];
+  const fahrten = snap.fahrten.filter((f) => (wer === 'alle' ? true : wer === 'ich' ? !f.fahrer_id : f.fahrer_id === wer));
+  const g = zeitraumGrenzen(z, new Date(), fahrten[0]?.datum ?? snap.fahrten[0]?.datum);
+  const basis = { fahrten, buchungen: snap.buchungen, von: g.von, bis: g.bis };
+  const fahrtDatum = new Map(fahrten.map((f) => [f.id, f.datum]));
   const fahrtBew = snap.fahrtBewertungen.filter((b) => {
     const d = fahrtDatum.get(b.fahrt_id);
     return !!d && (!g.von || d >= g.von) && (!g.bis || d <= g.bis);
@@ -54,7 +59,7 @@ export default function AdminStatistik() {
     return sort.ab ? -c : c;
   });
   const gesamt = gesamtUebersicht(basis, heimweg);
-  const dieserMonat = mitfahrerDesMonats(snap.fahrten, snap.buchungen, a.profile);
+  const dieserMonat = mitfahrerDesMonats(fahrten, snap.buchungen, a.profile);
 
   // Farbe hängt fest an der Person (Reihenfolge der Anmeldung), nicht am Rang
   const farbIndex = useMemo(() => new Map(mitfahrer.map((p, i) => [p.id, i])), [mitfahrer]);
@@ -115,6 +120,20 @@ export default function AdminStatistik() {
         <h1>Statistik</h1>
         <ZeitraumAuswahl wert={z} aendern={setZ} />
       </div>
+      {andereFahrer.length > 0 && (
+        <label className="feld" style={{ maxWidth: 320 }}>
+          Fahrten von
+          <select value={wer} onChange={(x) => setWer(x.target.value)}>
+            <option value="ich">mir</option>
+            {andereFahrer.map((id) => (
+              <option key={id} value={id}>
+                {fahrerName(snap, { fahrer_id: id })}
+              </option>
+            ))}
+            <option value="alle">allen Fahrern</option>
+          </select>
+        </label>
+      )}
 
       <div className="raster-2">
         <Kachel zahl={gesamt.fahrten} was="Fahrten" />

@@ -1,7 +1,8 @@
 // Aktionen des Fahrers (Admin). Die Datenbank erlaubt diese Zugriffe nur dem Admin (Row Level Security).
 import type { Backend } from './backend/types';
 import type { Auto, Buchung, Einstellungen, Fahrt, Sitz, Snapshot, StundenplanTag } from './types';
-import { standardAuto } from './auto';
+import { autoListe, autoVon, standardAuto } from './auto';
+import { binFahrer, fahrtEinstellungen, istAdminFahrt } from './fahrer';
 import {
   abfahrt,
   addMin,
@@ -120,8 +121,40 @@ export async function fahrtAutoSetzen(be: Backend, snap: Snapshot, f: Fahrt, aut
   await be.plaetzeAktualisieren(f.id);
 }
 
+/**
+ * Nach geänderten Einstellungen: kommende Fahrten anpassen (Fristen, Auto und Sitzanzahl).
+ * Gibt die Tage zurück, an denen schon zu viele Zusagen für weniger Sitze vorliegen (dort bleibt alles).
+ */
+export async function kommendeFahrtenAnpassen(
+  be: Backend,
+  snap: Snapshot,
+  e: Einstellungen,
+  meine: (f: Fahrt) => boolean,
+  was: { fristen: boolean; autos: boolean },
+): Promise<string[]> {
+  const zuVoll: string[] = [];
+  if (!was.fristen && !was.autos) return zuVoll;
+  const ids = new Set(autoListe(e).map((x) => x.id));
+  for (const f of snap.fahrten.filter((x) => meine(x) && (x.status === 'geplant' || x.status === 'vorgeschlagen') && abfahrt(x) > new Date())) {
+    const fp: Partial<Fahrt> = was.fristen ? fristen(f, e) : {};
+    if (was.autos) {
+      if (f.auto_id && !ids.has(f.auto_id)) fp.auto_id = null; // Auto wurde entfernt → Standardauto
+      const auto = autoVon(e, { auto_id: fp.auto_id === null ? null : f.auto_id });
+      if (f.plaetze_gesamt !== auto.plaetze) {
+        const belegt = snap.buchungen.filter((b) => b.fahrt_id === f.id && belegtSitz(b)).length + (f.bruder_faehrt_mit ? 1 : 0);
+        if (belegt > auto.plaetze) zuVoll.push(datumText(f.datum));
+        else fp.plaetze_gesamt = auto.plaetze;
+      }
+    }
+    if (!Object.keys(fp).length) continue;
+    await be.aendern('fahrt', { id: f.id }, fp);
+    if (fp.plaetze_gesamt != null) await be.plaetzeAktualisieren(f.id);
+  }
+  return zuVoll;
+}
+
 export async function fahrtBestaetigen(be: Backend, snap: Snapshot, f: Fahrt) {
-  await be.aendern('fahrt', { id: f.id }, { status: 'geplant', ...fristen(f, snap.einstellungen!) });
+  await be.aendern('fahrt', { id: f.id }, { status: 'geplant', ...fristen(f, fahrtEinstellungen(snap, f)!) });
 }
 
 export async function fahrtVerwerfen(be: Backend, f: Fahrt) {
@@ -136,13 +169,13 @@ export async function fahrtAbsagen(be: Backend, snap: Snapshot, f: Fahrt, grund:
 
 /** „Später losfahren“: neue Zeit, Fristen passen sich an, alle werden sofort benachrichtigt. */
 export async function fahrtVerschieben(be: Backend, snap: Snapshot, f: Fahrt, neueZeit: string) {
-  const e = snap.einstellungen!;
+  const e = fahrtEinstellungen(snap, f)!;
   const patch: Partial<Fahrt> = { abfahrtszeit: neueZeit, ...fristen({ datum: f.datum, abfahrtszeit: neueZeit }, e) };
   await be.aendern('fahrt', { id: f.id }, patch);
   const betroffen = snap.buchungen.filter((b) => b.fahrt_id === f.id && istAktiv(b));
   const alt = hhmm(f.abfahrtszeit);
   await benachrichtigen(be, betroffen.map((b) => b.user_id), 'Später losfahren', `Neue Abfahrt am ${datumText(f.datum, isoDatum(new Date()), true)}: ${neueZeit} statt ${alt}. Ankunftszeiten verschieben sich entsprechend.`, f.id);
-  if (!f.bruder_manuell_gesetzt && snap.admin) {
+  if (!f.bruder_manuell_gesetzt && snap.admin && istAdminFahrt(f)) {
     const soll = bruderSoll(snap, { ...f, abfahrtszeit: neueZeit });
     if (soll !== f.bruder_faehrt_mit && (!soll || freiePlaetze(f, snap.buchungen) > 0)) {
       await bruderSetzen(be, snap, { ...f, abfahrtszeit: neueZeit }, soll, false);
@@ -215,7 +248,7 @@ export function startZiel(e: Einstellungen | null) {
 }
 
 export async function fahrtPlanen(routing: Routing, snap: Snapshot, f: Fahrt): Promise<RoutenPlan | null> {
-  const sz = startZiel(snap.einstellungen);
+  const sz = startZiel(fahrtEinstellungen(snap, f));
   if (!sz) return null;
   return planeRoute(routing, sz.weg, fahrtHalte(snap, f));
 }
@@ -226,7 +259,7 @@ const anders = (a: number | null | undefined, b: number, toleranz = 0.01) => a =
 async function kostenAktualisieren(be: Backend, snap: Snapshot, f: Fahrt, abschluss: boolean) {
   const plan = await fahrtPlanen(be.routing, snap, f);
   if (!plan) return;
-  const e = snap.einstellungen!;
+  const e = fahrtEinstellungen(snap, f)!;
   const p = kostenParameter(abschluss ? null : f, e);
   for (const h of plan.halte) {
     const b = snap.buchungen.find((x) => x.id === h.id)!;
@@ -276,6 +309,7 @@ export function stundenplanHinweise(snap: Snapshot): StundenplanHinweis[] {
   const heute = isoDatum(new Date());
   const hinweise: StundenplanHinweis[] = [];
   for (const f of snap.fahrten) {
+    if (!istAdminFahrt(f)) continue; // Stundenplan und Bruder gibt es nur beim Admin
     if (f.datum < heute || !['geplant', 'vorgeschlagen'].includes(f.status)) continue;
     if (f.quelle === 'stundenplan' && f.unterrichtsende_vorschlag) {
       const jetzt = unterrichtsende('ich', f.datum, a.stundenplan, a.stundenplanTage, a.quellen);
@@ -311,7 +345,9 @@ let zuletzt = 0;
  * Gibt true zurück, wenn etwas geändert wurde.
  */
 export async function synchronisieren(be: Backend, snap: Snapshot, erzwingen = false): Promise<boolean> {
-  if (!snap.admin || !snap.einstellungen || laeuft) return false;
+  if (!snap.einstellungen || laeuft) return false;
+  if (!snap.admin && !binFahrer(snap)) return false;
+  if (!snap.admin) return fahrerPflege(be, snap, erzwingen);
   if (!erzwingen && Date.now() - zuletzt < 60000) return false;
   laeuft = true;
   zuletzt = Date.now();
@@ -335,8 +371,8 @@ export async function synchronisieren(be: Backend, snap: Snapshot, erzwingen = f
       }
     }
 
-    // 2. Fahrten für die nächsten Schultage vorschlagen
-    const vorhanden = new Set(snap.fahrten.map((f) => f.datum));
+    // 2. Fahrten für die nächsten Schultage vorschlagen (nur eigene Fahrten zählen, nicht die anderer Fahrer)
+    const vorhanden = new Set(snap.fahrten.filter(istAdminFahrt).map((f) => f.datum));
     const neu: Partial<Fahrt>[] = [];
     for (let i = 0; i < VORSCHAU_TAGE; i++) {
       const d = tageAddieren(heute, i);
@@ -362,6 +398,7 @@ export async function synchronisieren(be: Backend, snap: Snapshot, erzwingen = f
 
     // 3. Bruder-Regel für kommende Fahrten (ohne manuelle Überschreibung)
     for (const f of snap.fahrten) {
+      if (!istAdminFahrt(f)) continue;
       if (f.datum < heute || f.bruder_manuell_gesetzt || !['vorgeschlagen', 'geplant'].includes(f.status)) continue;
       if (abfahrt(f) < jetzt) continue;
       const soll = bruderSoll(snap, f);
@@ -371,8 +408,45 @@ export async function synchronisieren(be: Backend, snap: Snapshot, erzwingen = f
       geaendert = true;
     }
 
+    if (await fahrtenPflegen(be, snap, () => true)) geaendert = true;
+
+    // 6. Genaue Adressen nach 12 Monaten löschen (einmal pro Monat prüfen)
+    const monat = heute.slice(0, 7);
+    if (localStorage.getItem('mitfahr:bereinigt') !== monat) {
+      await be.adressenBereinigen();
+      localStorage.setItem('mitfahr:bereinigt', monat);
+    }
+  } catch (err) {
+    console.warn('Synchronisieren fehlgeschlagen', err);
+  } finally {
+    laeuft = false;
+  }
+  return geaendert;
+}
+
+/** Für Fahrer (nicht Admin): eigene vergangene Fahrten abschließen, Umwege und Kosten aktuell halten. */
+async function fahrerPflege(be: Backend, snap: Snapshot, erzwingen: boolean): Promise<boolean> {
+  if (!erzwingen && Date.now() - zuletzt < 60000) return false;
+  laeuft = true;
+  zuletzt = Date.now();
+  try {
+    return await fahrtenPflegen(be, snap, (f) => f.fahrer_id === snap.ich.id);
+  } catch (err) {
+    console.warn('Synchronisieren fehlgeschlagen', err);
+    return false;
+  } finally {
+    laeuft = false;
+  }
+}
+
+/** Vergangene Fahrten abschließen, Umwege und Kosten der kommenden Fahrten aktuell halten. */
+async function fahrtenPflegen(be: Backend, snap: Snapshot, meine: (f: Fahrt) => boolean): Promise<boolean> {
+  let geaendert = false;
+  const jetzt = new Date();
+  const heute = isoDatum(jetzt);
+  {
     // 4. Vorschläge von vergangenen Tagen verfallen lassen, vergangene Fahrten abschließen
-    for (const f of snap.fahrten) {
+    for (const f of snap.fahrten.filter(meine)) {
       const vorbei = addMin(abfahrt(f), ABSCHLUSS_NACH_MIN) < jetzt;
       if (!vorbei) continue;
       if (f.status === 'vorgeschlagen') {
@@ -392,23 +466,12 @@ export async function synchronisieren(be: Backend, snap: Snapshot, erzwingen = f
     }
 
     // 5. Umwege und Kosten der heutigen und kommenden Fahrten aktuell halten
-    for (const f of snap.fahrten) {
+    for (const f of snap.fahrten.filter(meine)) {
       if (f.status !== 'geplant' || f.datum < heute) continue;
       if (addMin(abfahrt(f), ABSCHLUSS_NACH_MIN) < jetzt) continue;
       if (!snap.buchungen.some((b) => b.fahrt_id === f.id && b.status === 'angenommen')) continue;
       await kostenAktualisieren(be, snap, f, false);
     }
-
-    // 6. Genaue Adressen nach 12 Monaten löschen (einmal pro Monat prüfen)
-    const monat = heute.slice(0, 7);
-    if (localStorage.getItem('mitfahr:bereinigt') !== monat) {
-      await be.adressenBereinigen();
-      localStorage.setItem('mitfahr:bereinigt', monat);
-    }
-  } catch (err) {
-    console.warn('Synchronisieren fehlgeschlagen', err);
-  } finally {
-    laeuft = false;
   }
   return geaendert;
 }

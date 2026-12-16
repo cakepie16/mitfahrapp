@@ -18,6 +18,7 @@ import {
 } from '@/lib/logic';
 import { useApp, useSnap } from './AppContext';
 import { autoNameZeigen, autoVon } from '@/lib/auto';
+import { fahrerName, fahrtEinstellungen } from '@/lib/fahrer';
 import { Sitzplan, type SitzPerson } from './Sitzplan';
 import { Avatar, useBestaetigen } from './Ui';
 import { RoutenAnsicht } from './Route';
@@ -35,9 +36,11 @@ export function sitzPersonen(snap: Snapshot, f: Fahrt): Partial<Record<Sitz, Sit
   return r;
 }
 
-export function fahrerPerson(snap: Snapshot) {
-  if (snap.ich.rolle === 'admin') return { name: snap.ich.name ?? 'Ich', bild: snap.meinBild };
-  const p = snap.fahrerId ? snap.personen[snap.fahrerId] : null;
+/** Wer fährt? Der Fahrer der Fahrt – ohne Fahrer-ID der Admin. */
+export function fahrerPerson(snap: Snapshot, f?: Pick<Fahrt, 'fahrer_id'>) {
+  const id = f?.fahrer_id ?? snap.fahrerId;
+  if (id === snap.ich.id || (!f?.fahrer_id && snap.ich.rolle === 'admin')) return { name: snap.ich.name ?? 'Ich', bild: snap.meinBild };
+  const p = id ? snap.personen[id] : null;
   return p ? { name: p.name, bild: p.bild } : { name: 'Fahrer', bild: null };
 }
 
@@ -96,7 +99,7 @@ const STATUS_TEXT: Partial<Record<BuchungStatus, string>> = {
 export function MitfahrerFahrtKarte({ f, ersteKarte }: { f: Fahrt; ersteKarte: boolean }) {
   const { be, aktion, jetzt } = useApp();
   const snap = useSnap();
-  const e = snap.einstellungen!;
+  const e = fahrtEinstellungen(snap, f)!;
   const [buchen, setBuchen] = useState<null | { warteliste: boolean; bearbeiten?: Buchung }>(null);
   const [routeOffen, setRouteOffen] = useState(ersteKarte);
   const { frage, element } = useBestaetigen();
@@ -162,12 +165,13 @@ export function MitfahrerFahrtKarte({ f, ersteKarte }: { f: Fahrt; ersteKarte: b
 
       {abgesagt && <p className="rot klein">Diese Fahrt wurde abgesagt.{f.absage_grund ? ` ${f.absage_grund}` : ''}</p>}
       <p className="klein leise" style={{ marginTop: -4 }}>
+        {snap.fahrer.some((x) => x.status === 'aktiv') && <>Fahrer: <strong>{fahrerName(snap, f)}</strong> · </>}
         Treffpunkt: {e.treffpunkt}
         {autoNameZeigen(e, autoVon(e, f)) ? ` · Auto: ${autoVon(e, f).name}` : ''}
       </p>
 
       <div className="reihe" style={{ alignItems: 'flex-start', gap: 16 }}>
-        <Sitzplan fahrer={fahrerPerson(snap)} bruder={bruder} sitze={sitzPersonen(snap, f)} plaetze={f.plaetze_gesamt} farbe={autoVon(snap.einstellungen, f).farbe} breite={170} />
+        <Sitzplan fahrer={fahrerPerson(snap, f)} bruder={bruder} sitze={sitzPersonen(snap, f)} plaetze={f.plaetze_gesamt} farbe={autoVon(e, f).farbe} breite={170} />
         <div className="stapel" style={{ flex: 1, minWidth: 140, gap: 12 }}>
           <Bilderreihe snap={snap} f={f} />
           {meine?.status === 'abgelehnt' && meine.begruendung && <p className="klein" style={{ margin: 0 }}>„{meine.begruendung}“</p>}

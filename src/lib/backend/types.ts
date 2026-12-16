@@ -9,7 +9,8 @@ export type Tabelle =
   | 'stundenplan'
   | 'stundenplan_tag'
   | 'stundenplan_quelle'
-  | 'benachrichtigung';
+  | 'benachrichtigung'
+  | 'fahrer';
 
 export interface AnfrageDaten {
   fahrtId: string;

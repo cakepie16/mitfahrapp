@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { backend, fehlerText, type Backend } from '@/lib/backend';
 import type { Snapshot } from '@/lib/types';
 import { synchronisieren } from '@/lib/admin';
+import { binFahrer } from '@/lib/fahrer';
 
 interface AppZustand {
   be: Backend;
@@ -109,7 +110,7 @@ function AppProviderMitBackend({ be, children }: { be: Backend; children: ReactN
         for (const n of daten.benachrichtigungen) if (!bekannt.current.has(n.id) && !n.gelesen) systemBenachrichtigung(n.titel, n.text);
       }
       bekannt.current = ids;
-      if (daten.admin) {
+      if (daten.admin || binFahrer(daten)) {
         synchronisieren(be, daten).then((geaendert) => {
           if (geaendert) neuLaden();
         });

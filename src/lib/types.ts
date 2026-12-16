@@ -105,6 +105,7 @@ export interface Fahrt {
   abfahrtszeit: string; // HH:MM
   plaetze_gesamt: number;
   auto_id?: string | null; // mit welchem Auto (leer = Standardauto)
+  fahrer_id?: string | null; // wer fährt (leer = der Admin)
   bruder_faehrt_mit: boolean;
   bruder_manuell_gesetzt: boolean;
   buchungsschluss: string | null; // ISO
@@ -205,8 +206,54 @@ export interface Snapshot {
   fahrerId: string | null;
   bruderBild: string | null;
   benachrichtigungen: Benachrichtigung[];
-  fahrtBewertungen: FahrtBewertung[]; // Mitfahrer: die eigenen; Fahrer: alle
+  fahrtBewertungen: FahrtBewertung[]; // Mitfahrer: die eigenen; Fahrer: die ihrer Fahrten; Admin: alle
+  fahrer: FahrerDaten[]; // weitere Fahrer (Mitfahrer: aktive; eigene Zeile immer; Admin: alle)
+  mitfahrerKennzahlen: Record<string, MitfahrerKennzahl>; // für Fahrer: Zuverlässigkeit usw. ihrer Mitfahrer
   admin?: AdminDaten;
+}
+
+export type FahrerStatus = 'beantragt' | 'aktiv' | 'gesperrt';
+
+/** Fahrer-Einstellungen, die jeder Fahrer selbst festlegt (gleiche Namen wie in Einstellungen) */
+export const FAHRER_FELDER = [
+  'heimadresse',
+  'heim_lat',
+  'heim_lng',
+  'schuladresse',
+  'schul_lat',
+  'schul_lng',
+  'treffpunkt',
+  'standard_ziel',
+  'standard_ziel_lat',
+  'standard_ziel_lng',
+  'wegpunkte',
+  'standard_verbrauch',
+  'standard_spritpreis',
+  'verschleiss_aktiv',
+  'verschleiss_eur_km',
+  'max_umweg_km',
+  'buchungsschluss_min',
+  'stornoschluss_min',
+  'kurzfristig_grenze_min',
+  'plaetze_gesamt',
+  'auto_modell',
+  'auto_farbe',
+  'autos',
+  'standard_auto_id',
+] as const satisfies readonly (keyof Einstellungen)[];
+export type FahrerFeld = (typeof FAHRER_FELDER)[number];
+
+/** Ein weiterer Fahrer (nicht der Admin) mit seinen Einstellungen */
+export type FahrerDaten = Pick<Einstellungen, FahrerFeld> & {
+  user_id: string;
+  status: FahrerStatus;
+  beantragt_am: string;
+};
+
+export interface MitfahrerKennzahl {
+  zuverlaessigkeit: number;
+  punkte: number;
+  gefahren: number;
 }
 
 /** Bewertung einer Autofahrt durch einen Mitfahrer (4 oder 5 Sterne) */

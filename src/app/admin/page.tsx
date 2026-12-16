@@ -18,7 +18,7 @@ export default function AdminStart() {
   const e = snap.einstellungen!;
   const heute = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Vienna' });
   const [konflikt, setKonflikt] = useState<Fahrt | null>(null);
-  const kommende = snap.fahrten.filter((f) => addMin(abfahrt(f), 30) > jetzt);
+  const kommende = snap.fahrten.filter((f) => !f.fahrer_id && addMin(abfahrt(f), 30) > jetzt); // nur meine eigenen Fahrten
   const naechste = kommende.find((f) => f.status === 'geplant');
   const vorschlaege = kommende.filter((f) => f.status === 'vorgeschlagen');
   const anderemitAnfragen = kommende.filter(
@@ -26,6 +26,7 @@ export default function AdminStart() {
   );
   const hinweise = stundenplanHinweise(snap);
   const wartend = snap.admin!.profile.filter((p) => p.status === 'wartend' && p.datenschutz_zugestimmt_am);
+  const neueFahrer = snap.fahrer.filter((x) => x.status === 'beantragt');
   const fehlt = [
     !e.schul_lat && 'Schuladresse',
     !e.heim_lat && 'Heimadresse',
@@ -63,6 +64,15 @@ export default function AdminStart() {
         <Link href="/admin/mitfahrer" className="karte hinweis reihe-zwischen" style={{ textDecoration: 'none' }}>
           <span>
             <strong>{wartend.length}</strong> {wartend.length === 1 ? 'neues Konto wartet' : 'neue Konten warten'} auf Freischaltung
+          </span>
+          <span className="fett">Ansehen →</span>
+        </Link>
+      )}
+
+      {neueFahrer.length > 0 && (
+        <Link href="/admin/mitfahrer" className="karte hinweis reihe-zwischen" style={{ textDecoration: 'none' }}>
+          <span>
+            <strong>{neueFahrer.length}</strong> {neueFahrer.length === 1 ? 'Person möchte' : 'Personen möchten'} Fahrer werden
           </span>
           <span className="fett">Ansehen →</span>
         </Link>

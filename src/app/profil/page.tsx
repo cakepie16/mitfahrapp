@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useApp, useSnap } from '@/components/AppContext';
 import { AdressSuche, BildAuswahl } from '@/components/Formular';
 import { Datenschutz } from '@/components/Willkommen';
+import { FahrerWerden } from '@/components/FahrerWerden';
 import { useBestaetigen } from '@/components/Ui';
 import { IconLautsprecher } from '@/components/Icons';
 import { istStumm, setzeStumm } from '@/lib/sound';
@@ -72,6 +73,8 @@ export default function ProfilSeite() {
           Speichern
         </button>
       </div>
+
+      {mitfahrer && ich.status === 'freigeschaltet' && snap.einstellungen && <FahrerWerden />}
 
       <div className="karte stapel">
         <div className="reihe-zwischen">

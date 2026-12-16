@@ -1,13 +1,13 @@
 // Echter Betrieb: Supabase (PostgreSQL + Row Level Security, Auth mit Google, Storage, Edge Functions)
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { AdminDaten, Bewertung, Buchung, Einstellungen, Fahrt, FahrtBewertung, Person, Profil, Snapshot } from '../types';
+import type { AdminDaten, Bewertung, Buchung, Einstellungen, Fahrt, FahrerDaten, FahrtBewertung, Person, Profil, Snapshot } from '../types';
 import { hhmm } from '../logic';
 import { edgeRouting, erstelleRouting } from '../routing';
 import { AppFehler, type Backend, type Tabelle } from './types';
 
 const BUCKET = 'bilder';
 /** Tabellen, bei denen „einfügen“ einen vorhandenen Eintrag ersetzt */
-const KONFLIKT: Partial<Record<Tabelle, string>> = { bewertung: 'user_id', stundenplan_quelle: 'person', stundenplan_tag: 'person,datum' };
+const KONFLIKT: Partial<Record<Tabelle, string>> = { bewertung: 'user_id', stundenplan_quelle: 'person', stundenplan_tag: 'person,datum', fahrer: 'user_id' };
 const URL_GUELTIG_S = 60 * 60 * 12;
 
 function pruefe<T>(r: { data: T; error: { message: string } | null }): T {
@@ -138,7 +138,7 @@ export function supabaseBackend(url: string, anonKey: string, basePath: string):
     async laden(): Promise<Snapshot> {
       const id = await uid();
       const ich = pruefe(await sb.from('profil').select('*').eq('id', id).single()) as Profil;
-      const leer: Snapshot = { ich, meinBild: null, einstellungen: null, fahrten: [], buchungen: [], personen: {}, fahrerId: null, bruderBild: null, benachrichtigungen: [], fahrtBewertungen: [] };
+      const leer: Snapshot = { ich, meinBild: null, einstellungen: null, fahrten: [], buchungen: [], personen: {}, fahrerId: null, bruderBild: null, benachrichtigungen: [], fahrtBewertungen: [], fahrer: [], mitfahrerKennzahlen: {} };
       if (ich.status !== 'freigeschaltet') {
         leer.meinBild = (await signierteUrls([ich.profilbild_pfad])).get(ich.profilbild_pfad ?? '') ?? null;
         return leer;
@@ -153,6 +153,18 @@ export function supabaseBackend(url: string, anonKey: string, basePath: string):
       // Fahrt-Bewertungen: fehlt die Tabelle noch (Skript 0008 nicht ausgeführt), einfach leer lassen
       const bew = await sb.from('fahrt_bewertung').select('*');
       const fahrtBewertungen = bew.error ? [] : (bew.data as FahrtBewertung[]).map((b) => ({ ...b, sterne: Number(b.sterne) }));
+      // Weitere Fahrer: fehlt die Tabelle noch (Skript 0012 nicht ausgeführt), einfach leer lassen
+      const fr = await sb.from('fahrer').select('*');
+      const fahrer = fr.error ? [] : (fr.data as Record<string, unknown>[]).map((z) => einstellungenNormal(z) as unknown as FahrerDaten);
+      const mitfahrerKennzahlen: Snapshot['mitfahrerKennzahlen'] = {};
+      if (!admin && fahrer.some((x) => x.user_id === id && x.status === 'aktiv')) {
+        const k = await sb.rpc('mitfahrer_kennzahlen');
+        if (!k.error) {
+          for (const z of k.data as { user_id: string; zuverlaessigkeit: number; punkte: number; gefahren: number }[]) {
+            mitfahrerKennzahlen[z.user_id] = { zuverlaessigkeit: Number(z.zuverlaessigkeit), punkte: Number(z.punkte), gefahren: Number(z.gefahren) };
+          }
+        }
+      }
       const einstellungen = einstellungenNormal(pruefe(einst));
       let alleBuchungen = (pruefe(buchungen) as Buchung[]).map(buchungNormal);
 
@@ -198,6 +210,8 @@ export function supabaseBackend(url: string, anonKey: string, basePath: string):
         bruderBild: einstellungen.bruder_bild_pfad ? urls.get(einstellungen.bruder_bild_pfad) ?? null : null,
         benachrichtigungen: pruefe(nachrichten) as Snapshot['benachrichtigungen'],
         fahrtBewertungen,
+        fahrer,
+        mitfahrerKennzahlen,
         admin: adminDaten,
       };
     },
@@ -209,7 +223,7 @@ export function supabaseBackend(url: string, anonKey: string, basePath: string):
         t = setTimeout(cb, 400);
       };
       const kanal = sb.channel(`aenderungen-${Math.random().toString(36).slice(2)}`);
-      for (const table of ['fahrt', 'buchung', 'benachrichtigung', 'profil']) {
+      for (const table of ['fahrt', 'buchung', 'benachrichtigung', 'profil', 'fahrer']) {
         kanal.on('postgres_changes', { event: '*', schema: 'public', table }, spaeter);
       }
       kanal.subscribe();

@@ -21,7 +21,7 @@ export default function FahrtenSeite() {
   if (admin) return null;
 
   const kommende = snap.fahrten
-    .filter((f) => (f.status === 'geplant' || f.status === 'abgesagt') && addMin(abfahrt(f), 30) > jetzt)
+    .filter((f) => (f.status === 'geplant' || f.status === 'abgesagt') && addMin(abfahrt(f), 30) > jetzt && f.fahrer_id !== snap.ich.id)
     .slice(0, 10);
 
   return (
