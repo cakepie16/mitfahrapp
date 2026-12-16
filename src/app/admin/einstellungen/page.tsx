@@ -6,7 +6,8 @@ import { useApp, useSnap } from '@/components/AppContext';
 import { AdressSuche, BildAuswahl } from '@/components/Formular';
 import { Sitzplan } from '@/components/Sitzplan';
 import { gueltigeFarbe } from '@/components/Auto';
-import type { Einstellungen, Ort, PersonTyp } from '@/lib/types';
+import type { Auto, Einstellungen, Ort, PersonTyp } from '@/lib/types';
+import { autoListe, autoVon, neueAutoId, standardAuto } from '@/lib/auto';
 import { abfahrt, belegtSitz, datumText, fristen, wochentagName, SITZE_MAX, SITZE_MIN, SITZE_STANDARD } from '@/lib/logic';
 import { icsDateiImportieren, synchronisieren } from '@/lib/admin';
 
@@ -192,20 +193,30 @@ const LACKE: { name: string; farbe: string | null }[] = [
   { name: 'Gelb', farbe: '#f2c230' },
 ];
 
-/** Auto: Sitzanzahl, Modell und Lackfarbe (mit Vorschau) */
-function AutoKarte({ e, set }: { e: Einstellungen; set: <K extends keyof Einstellungen>(k: K, v: Einstellungen[K]) => void }) {
+/** Ein Auto bearbeiten: Name, Sitzanzahl, Lackfarbe (mit Vorschau) */
+function AutoBearbeiten({ auto, standard, einziges, aendern, alsStandard, entfernen }: {
+  auto: Auto;
+  standard: boolean;
+  einziges: boolean;
+  aendern: (patch: Partial<Auto>) => void;
+  alsStandard: () => void;
+  entfernen: () => void;
+}) {
   const snap = useSnap();
-  const sitze = e.plaetze_gesamt + 1;
-  const farbe = gueltigeFarbe(e.auto_farbe) ? e.auto_farbe : null;
+  const sitze = auto.plaetze + 1;
+  const farbe = gueltigeFarbe(auto.farbe) ? auto.farbe : null;
   const eigene = farbe && !LACKE.some((l) => l.farbe === farbe);
   return (
-    <div className="karte stapel">
-      <h2 style={{ margin: 0 }}>Auto</h2>
+    <div className="kachel stapel" style={{ gap: 12 }}>
       <div className="reihe" style={{ alignItems: 'flex-start', gap: 16 }}>
         <div className="stapel" style={{ flex: 1, minWidth: 200, gap: 12 }}>
           <label className="feld">
+            Name / Modell
+            <input type="text" value={auto.name} maxLength={40} placeholder="z. B. VW Golf" onChange={(x) => aendern({ name: x.target.value })} />
+          </label>
+          <label className="feld">
             Sitze (mit Fahrer)
-            <select value={sitze} onChange={(x) => set('plaetze_gesamt', Number(x.target.value) - 1)}>
+            <select value={sitze} onChange={(x) => aendern({ plaetze: Number(x.target.value) - 1 })}>
               {Array.from({ length: SITZE_MAX - SITZE_MIN + 1 }, (_, i) => SITZE_MIN + i).map((n) => (
                 <option key={n} value={n}>
                   {n} Sitze{n === SITZE_STANDARD ? ' (Standard)' : ''}
@@ -213,12 +224,8 @@ function AutoKarte({ e, set }: { e: Einstellungen; set: <K extends keyof Einstel
               ))}
             </select>
             <span className="klein leise">
-              {sitze - 1 === 1 ? '1 Platz' : `${sitze - 1} Plätze`} für Mitfahrer{sitze >= 6 ? ' – mit dritter Sitzreihe' : ''}. Gilt für neue und kommende Fahrten.
+              {sitze - 1 === 1 ? '1 Platz' : `${sitze - 1} Plätze`} für Mitfahrer{sitze >= 6 ? ' – mit dritter Sitzreihe' : ''}
             </span>
-          </label>
-          <label className="feld">
-            Modell (freiwillig)
-            <input type="text" value={e.auto_modell ?? ''} maxLength={40} placeholder="z. B. VW Golf" onChange={(x) => set('auto_modell', x.target.value.trim() ? x.target.value : null)} />
           </label>
           <div className="feld">
             Farbe (freiwillig)
@@ -232,17 +239,75 @@ function AutoKarte({ e, set }: { e: Einstellungen; set: <K extends keyof Einstel
                   aria-label={l.name}
                   aria-pressed={farbe === l.farbe}
                   style={{ background: l.farbe ?? 'linear-gradient(135deg, #f6f6f7, #b8babe)' }}
-                  onClick={() => set('auto_farbe', l.farbe)}
+                  onClick={() => aendern({ farbe: l.farbe })}
                 />
               ))}
               <label className={`lack eigene${eigene ? ' gewaehlt' : ''}`} title="Eigene Farbe" style={eigene ? { background: farbe! } : undefined}>
-                <input type="color" value={farbe ?? '#888888'} onChange={(x) => set('auto_farbe', x.target.value)} aria-label="Eigene Farbe" />
+                <input type="color" value={farbe ?? '#888888'} onChange={(x) => aendern({ farbe: x.target.value })} aria-label="Eigene Farbe" />
               </label>
             </div>
           </div>
         </div>
-        <Sitzplan fahrer={{ name: snap.ich.name ?? 'Ich', bild: snap.meinBild }} bruder={null} sitze={{}} plaetze={e.plaetze_gesamt} farbe={farbe} breite={110} />
+        <Sitzplan fahrer={{ name: snap.ich.name ?? 'Ich', bild: snap.meinBild }} bruder={null} sitze={{}} plaetze={auto.plaetze} farbe={farbe} breite={110} />
       </div>
+      {!einziges && (
+        <div className="reihe" style={{ gap: 8 }}>
+          {standard ? (
+            <span className="marke schwarz">Standardauto</span>
+          ) : (
+            <button type="button" className="knopf klein" onClick={alsStandard}>
+              Als Standard
+            </button>
+          )}
+          <button type="button" className="knopf leer klein" onClick={entfernen}>
+            Entfernen
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Autos des Fahrers: Neue Fahrten fahren mit dem Standardauto, bei jeder Fahrt kann man ein anderes wählen. */
+function AutosKarte({ e, set }: { e: Einstellungen; set: <K extends keyof Einstellungen>(k: K, v: Einstellungen[K]) => void }) {
+  const liste = autoListe(e);
+  const std = standardAuto(e).id;
+  const setListe = (l: Auto[]) => set('autos', l);
+  return (
+    <div className="karte stapel">
+      <h2 style={{ margin: 0 }}>{liste.length > 1 ? 'Autos' : 'Auto'}</h2>
+      <span className="klein leise">
+        {liste.length > 1
+          ? 'Neue Fahrten fahren mit dem Standardauto. Bei jeder Fahrt kannst du unter „Details“ ein anderes Auto wählen.'
+          : 'Fährst du manchmal mit einem anderen Auto? Füg es hinzu – dann kannst du es bei jeder Fahrt auswählen.'}
+      </span>
+      {liste.map((a) => (
+        <AutoBearbeiten
+          key={a.id}
+          auto={a}
+          standard={a.id === std}
+          einziges={liste.length === 1}
+          aendern={(patch) => setListe(liste.map((x) => (x.id === a.id ? { ...x, ...patch } : x)))}
+          alsStandard={() => {
+            if (!e.autos?.length) setListe(liste);
+            set('standard_auto_id', a.id);
+          }}
+          entfernen={() => {
+            const rest = liste.filter((x) => x.id !== a.id);
+            setListe(rest);
+            if (a.id === std) set('standard_auto_id', rest[0].id);
+          }}
+        />
+      ))}
+      <button
+        type="button"
+        className="knopf klein"
+        style={{ alignSelf: 'flex-start' }}
+        disabled={liste.length >= 5}
+        onClick={() => setListe([...liste, { id: neueAutoId(), name: `Auto ${liste.length + 1}`, farbe: null, plaetze: SITZE_STANDARD - 1 }])}
+      >
+        + Auto hinzufügen
+      </button>
     </div>
   );
 }
@@ -301,6 +366,16 @@ export default function EinstellungenSeite() {
   const speichern = () =>
     aktion(async () => {
       const p: Partial<Einstellungen> = { ...patch };
+      const autosGeaendert = 'autos' in p || 'standard_auto_id' in p;
+      if (autosGeaendert) {
+        // Liste speichern und das Standardauto zusätzlich in die bisherigen Felder schreiben
+        const sa = standardAuto(e);
+        p.autos = autoListe(e).map((x) => ({ ...x, name: x.name.trim() || 'Mein Auto' }));
+        p.standard_auto_id = sa.id;
+        p.plaetze_gesamt = sa.plaetze;
+        p.auto_modell = sa.name.trim() || null;
+        p.auto_farbe = sa.farbe;
+      }
       if (bruderBild) p.bruder_bild_pfad = await be.bildHochladen(bruderBild, 'bruder');
       if (p.abfahrt_puffer_min != null) p.abfahrt_puffer_min = Math.min(5, Math.max(0, p.abfahrt_puffer_min));
       await be.aendern('einstellungen', { id: 1 }, p);
@@ -310,17 +385,22 @@ export default function EinstellungenSeite() {
           await be.aendern('fahrt', { id: f.id }, fristen(f, e));
         }
       }
-      // Neue Sitzanzahl für kommende Fahrten übernehmen (nur wenn alle Zusagen noch Platz haben)
-      if (p.plaetze_gesamt != null) {
+      // Autos: kommende Fahrten an ihr Auto anpassen (nur wenn alle Zusagen noch Platz haben)
+      if (autosGeaendert) {
+        const ids = new Set(autoListe(e).map((x) => x.id));
         const zuVoll: string[] = [];
-        for (const f of snap.fahrten.filter((x) => (x.status === 'geplant' || x.status === 'vorgeschlagen') && abfahrt(x) > new Date() && x.plaetze_gesamt !== p.plaetze_gesamt)) {
-          const belegt = snap.buchungen.filter((b) => b.fahrt_id === f.id && belegtSitz(b)).length + (f.bruder_faehrt_mit ? 1 : 0);
-          if (belegt > p.plaetze_gesamt) {
-            zuVoll.push(datumText(f.datum));
-            continue;
+        for (const f of snap.fahrten.filter((x) => (x.status === 'geplant' || x.status === 'vorgeschlagen') && abfahrt(x) > new Date())) {
+          const fp: Partial<typeof f> = {};
+          if (f.auto_id && !ids.has(f.auto_id)) fp.auto_id = null; // Auto wurde entfernt → Standardauto
+          const auto = autoVon(e, { auto_id: fp.auto_id === null ? null : f.auto_id });
+          if (f.plaetze_gesamt !== auto.plaetze) {
+            const belegt = snap.buchungen.filter((b) => b.fahrt_id === f.id && belegtSitz(b)).length + (f.bruder_faehrt_mit ? 1 : 0);
+            if (belegt > auto.plaetze) zuVoll.push(datumText(f.datum));
+            else fp.plaetze_gesamt = auto.plaetze;
           }
-          await be.aendern('fahrt', { id: f.id }, { plaetze_gesamt: p.plaetze_gesamt });
-          await be.plaetzeAktualisieren(f.id);
+          if (!Object.keys(fp).length) continue;
+          await be.aendern('fahrt', { id: f.id }, fp);
+          if (fp.plaetze_gesamt != null) await be.plaetzeAktualisieren(f.id);
         }
         if (zuVoll.length) setTimeout(() => toast(`Zu viele Zusagen für weniger Sitze – unverändert: ${zuVoll.join(', ')}`, true), 2500);
       }
@@ -377,7 +457,7 @@ export default function EinstellungenSeite() {
         )}
       </div>
 
-      <AutoKarte e={e} set={set} />
+      <AutosKarte e={e} set={set} />
 
       <div className="karte stapel">
         <h2 style={{ margin: 0 }}>Kosten</h2>

@@ -87,6 +87,16 @@ export interface Einstellungen {
   pause_bis?: string | null; // … bis einschließlich diesem Tag (leer = bis auf Weiteres)
   auto_modell?: string | null; // z. B. „VW Golf“ (freiwillig)
   auto_farbe?: string | null; // Lackfarbe #rrggbb (freiwillig, ohne = silbergrau)
+  autos?: Auto[] | null; // alle Autos des Fahrers (leer = ein Auto aus plaetze_gesamt/auto_modell/auto_farbe)
+  standard_auto_id?: string | null;
+}
+
+/** Ein Auto des Fahrers. plaetze = Plätze für Mitfahrer (Sitze ohne Fahrer). */
+export interface Auto {
+  id: string;
+  name: string; // z. B. „VW Golf“ oder „Mamas Auto“
+  farbe: string | null; // #rrggbb, ohne = silbergrau
+  plaetze: number;
 }
 
 export interface Fahrt {
@@ -94,6 +104,7 @@ export interface Fahrt {
   datum: string; // YYYY-MM-DD
   abfahrtszeit: string; // HH:MM
   plaetze_gesamt: number;
+  auto_id?: string | null; // mit welchem Auto (leer = Standardauto)
   bruder_faehrt_mit: boolean;
   bruder_manuell_gesetzt: boolean;
   buchungsschluss: string | null; // ISO

@@ -18,9 +18,10 @@ import {
   zeitZuMin,
   zuverlaessigkeit,
 } from '@/lib/logic';
-import { ablehnungZuruecknehmen, anfrageEntscheiden, abschlussSetzen, rueckfrageSenden, bruderSetzen, bruderSoll, fahrtAbsagen, fahrtBestaetigen, fahrtVerschieben, fahrtVerwerfen, sitzTauschen } from '@/lib/admin';
+import { ablehnungZuruecknehmen, anfrageEntscheiden, abschlussSetzen, rueckfrageSenden, bruderSetzen, belegtePlaetze, fahrtAutoSetzen, bruderSoll, fahrtAbsagen, fahrtBestaetigen, fahrtVerschieben, fahrtVerwerfen, sitzTauschen } from '@/lib/admin';
 import { useApp, useSnap } from './AppContext';
 import { Sitzplan } from './Sitzplan';
+import { autoListe, autoVon } from '@/lib/auto';
 import { Bilderreihe, FreiText, fahrerPerson, sitzPersonen } from './FahrtKarte';
 import { RoutenAnsicht } from './Route';
 import { Avatar, Dialog, Sterne } from './Ui';
@@ -247,6 +248,8 @@ export function AdminFahrtKarte({ f, offen = true }: { f: Fahrt; offen?: boolean
     .sort((a, b) => (b.entschieden_am ?? '').localeCompare(a.entschieden_am ?? ''))
     .filter((b, i, alle) => alle.findIndex((x) => x.user_id === b.user_id) === i);
   const bruder = f.bruder_faehrt_mit ? { name: e.bruder_name, bild: snap.bruderBild } : null;
+  const autos = autoListe(e);
+  const auto = autoVon(e, f);
   const bewertungen = snap.fahrtBewertungen.filter((b) => b.fahrt_id === f.id);
   const schnitt = bewertungen.length ? bewertungen.reduce((x, b) => x + b.sterne, 0) / bewertungen.length : null;
   const autoBruder = bruderSoll(snap, f);
@@ -266,6 +269,7 @@ export function AdminFahrtKarte({ f, offen = true }: { f: Fahrt; offen?: boolean
             <IconUhr style={{ width: 18, height: 18 }} />
             <strong style={{ fontSize: '1.1rem' }}>{hhmm(f.abfahrtszeit)}</strong>
             {f.quelle === 'manuell' && <span className="marke grau">von Hand</span>}
+            {autos.length > 1 && <span className="marke grau">{auto.name}</span>}
           </div>
         </div>
         <div className="stapel" style={{ gap: 6, alignItems: 'flex-end' }}>
@@ -309,7 +313,7 @@ export function AdminFahrtKarte({ f, offen = true }: { f: Fahrt; offen?: boolean
               bruder={bruder}
               sitze={sitzPersonen(snap, f)}
               plaetze={f.plaetze_gesamt}
-              farbe={e.auto_farbe}
+              farbe={auto.farbe}
               breite={180}
               tauschen={f.status === 'geplant' || f.status === 'vorgeschlagen' ? (id, ziel) => aktion(() => sitzTauschen(be, f, snap.buchungen, id, ziel)) : undefined}
               kofferraum={
@@ -322,6 +326,24 @@ export function AdminFahrtKarte({ f, offen = true }: { f: Fahrt; offen?: boolean
               <Bilderreihe snap={snap} f={f} />
               {(f.status === 'geplant' || f.status === 'vorgeschlagen') && !vorbei && (
                 <>
+                  {autos.length > 1 && (
+                    <label className="feld klein">
+                      Auto
+                      <select
+                        value={auto.id}
+                        onChange={(x) => {
+                          const neu = autos.find((a) => a.id === x.target.value);
+                          if (neu) aktion(() => fahrtAutoSetzen(be, snap, f, neu), `Fährt mit ${neu.name}`);
+                        }}
+                      >
+                        {autos.map((a) => (
+                          <option key={a.id} value={a.id} disabled={belegtePlaetze(snap, f) > a.plaetze}>
+                            {a.name} ({a.plaetze + 1} Sitze){belegtePlaetze(snap, f) > a.plaetze ? ' – zu klein' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
                   <label className="feld klein">
                     {e.bruder_name}
                     <select

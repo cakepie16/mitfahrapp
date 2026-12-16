@@ -35,3 +35,21 @@ test('Gespeicherter Sitz, den das Auto nicht (mehr) hat, wird neu vergeben', () 
   assert.equal(plan.dritte_links, null);
   assert.equal(plan.beifahrer?.id, 'a');
 });
+
+test('Autos: ohne Liste ein Auto aus den Einstellungen, sonst Standard- bzw. gewähltes Auto', async () => {
+  const { autoListe, autoVon, standardAuto } = await import('../src/lib/auto.ts');
+  const alt = { plaetze_gesamt: 4, auto_modell: 'VW Golf', auto_farbe: '#c62828' } as never;
+  assert.deepEqual(autoListe(alt).map((a) => [a.name, a.plaetze, a.farbe]), [['VW Golf', 4, '#c62828']]);
+  const e = {
+    plaetze_gesamt: 4,
+    autos: [
+      { id: 'golf', name: 'VW Golf', farbe: null, plaetze: 4 },
+      { id: 'bus', name: 'Mamas Bus', farbe: '#1f5bb5', plaetze: 6 },
+    ],
+    standard_auto_id: 'bus',
+  } as never;
+  assert.equal(standardAuto(e).id, 'bus');
+  assert.equal(autoVon(e, { auto_id: null }).id, 'bus');
+  assert.equal(autoVon(e, { auto_id: 'golf' }).id, 'golf');
+  assert.equal(autoVon(e, { auto_id: 'weg' }).id, 'bus');
+});

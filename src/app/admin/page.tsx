@@ -6,6 +6,7 @@ import { useApp, useSnap } from '@/components/AppContext';
 import { AdminFahrtKarte, BruderKonfliktDialog } from '@/components/AdminFahrt';
 import { Leer } from '@/components/Ui';
 import { AutoSeite } from '@/components/Auto';
+import { standardAuto } from '@/lib/auto';
 import { stundenplanHinweise } from '@/lib/admin';
 import { abfahrt, addMin, datumText, hhmm } from '@/lib/logic';
 import { fahrtBestaetigen, fahrtVerwerfen } from '@/lib/admin';
@@ -87,7 +88,7 @@ export default function AdminStart() {
       {naechste ? (
         <AdminFahrtKarte f={naechste} />
       ) : (
-        <Leer bild={<div style={{ maxWidth: 200, margin: '0 auto' }}><AutoSeite raederDrehen={false} farbe={e.auto_farbe} /></div>} titel="Keine Fahrt geplant" text="Bestätige einen Vorschlag oder lege eine Fahrt an.">
+        <Leer bild={<div style={{ maxWidth: 200, margin: '0 auto' }}><AutoSeite raederDrehen={false} farbe={standardAuto(e).farbe} /></div>} titel="Keine Fahrt geplant" text="Bestätige einen Vorschlag oder lege eine Fahrt an.">
           <Link className="knopf" href="/admin/fahrten">
             Zu den Fahrten
           </Link>

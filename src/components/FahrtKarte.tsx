@@ -17,6 +17,7 @@ import {
   zurueckziehbar,
 } from '@/lib/logic';
 import { useApp, useSnap } from './AppContext';
+import { autoNameZeigen, autoVon } from '@/lib/auto';
 import { Sitzplan, type SitzPerson } from './Sitzplan';
 import { Avatar, useBestaetigen } from './Ui';
 import { RoutenAnsicht } from './Route';
@@ -162,11 +163,11 @@ export function MitfahrerFahrtKarte({ f, ersteKarte }: { f: Fahrt; ersteKarte: b
       {abgesagt && <p className="rot klein">Diese Fahrt wurde abgesagt.{f.absage_grund ? ` ${f.absage_grund}` : ''}</p>}
       <p className="klein leise" style={{ marginTop: -4 }}>
         Treffpunkt: {e.treffpunkt}
-        {e.auto_modell ? ` · Auto: ${e.auto_modell}` : ''}
+        {autoNameZeigen(e, autoVon(e, f)) ? ` · Auto: ${autoVon(e, f).name}` : ''}
       </p>
 
       <div className="reihe" style={{ alignItems: 'flex-start', gap: 16 }}>
-        <Sitzplan fahrer={fahrerPerson(snap)} bruder={bruder} sitze={sitzPersonen(snap, f)} plaetze={f.plaetze_gesamt} farbe={snap.einstellungen?.auto_farbe} breite={170} />
+        <Sitzplan fahrer={fahrerPerson(snap)} bruder={bruder} sitze={sitzPersonen(snap, f)} plaetze={f.plaetze_gesamt} farbe={autoVon(snap.einstellungen, f).farbe} breite={170} />
         <div className="stapel" style={{ flex: 1, minWidth: 140, gap: 12 }}>
           <Bilderreihe snap={snap} f={f} />
           {meine?.status === 'abgelehnt' && meine.begruendung && <p className="klein" style={{ margin: 0 }}>„{meine.begruendung}“</p>}

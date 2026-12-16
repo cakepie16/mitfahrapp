@@ -1,6 +1,7 @@
 // Aktionen des Fahrers (Admin). Die Datenbank erlaubt diese Zugriffe nur dem Admin (Row Level Security).
 import type { Backend } from './backend/types';
-import type { Buchung, Einstellungen, Fahrt, Sitz, Snapshot, StundenplanTag } from './types';
+import type { Auto, Buchung, Einstellungen, Fahrt, Sitz, Snapshot, StundenplanTag } from './types';
+import { standardAuto } from './auto';
 import {
   abfahrt,
   addMin,
@@ -89,10 +90,12 @@ export async function rueckfrageSenden(be: Backend, snap: Snapshot, b: Buchung, 
 // ---------- Fahrten ----------
 
 export function neueFahrt(e: Einstellungen, datum: string, zeit: string, extra: Partial<Fahrt> = {}): Partial<Fahrt> {
+  const auto = standardAuto(e);
   return {
     datum,
     abfahrtszeit: zeit,
-    plaetze_gesamt: e.plaetze_gesamt,
+    plaetze_gesamt: auto.plaetze,
+    auto_id: null, // leer = fährt mit dem Standardauto
     bruder_faehrt_mit: false,
     bruder_manuell_gesetzt: false,
     status: 'geplant',
@@ -100,6 +103,21 @@ export function neueFahrt(e: Einstellungen, datum: string, zeit: string, extra: 
     ...fristen({ datum, abfahrtszeit: zeit }, e),
     ...extra,
   };
+}
+
+/** Wie viele Plätze einer Fahrt sind schon fest belegt (Zusagen + Bruder)? */
+export function belegtePlaetze(snap: Snapshot, f: Fahrt) {
+  return snap.buchungen.filter((b) => b.fahrt_id === f.id && belegtSitz(b)).length + (f.bruder_faehrt_mit ? 1 : 0);
+}
+
+/** Anderes Auto für eine Fahrt. Geht nur, wenn alle Zusagen (und der Bruder) hineinpassen. */
+export async function fahrtAutoSetzen(be: Backend, snap: Snapshot, f: Fahrt, auto: Auto) {
+  const belegt = belegtePlaetze(snap, f);
+  if (belegt > auto.plaetze) {
+    throw new Error(`In „${auto.name}“ sind nur ${auto.plaetze} Plätze – für diese Fahrt gibt es schon ${belegt} Zusagen${f.bruder_faehrt_mit ? ' (mit Bruder)' : ''}.`);
+  }
+  await be.aendern('fahrt', { id: f.id }, { auto_id: auto.id, plaetze_gesamt: auto.plaetze });
+  await be.plaetzeAktualisieren(f.id);
 }
 
 export async function fahrtBestaetigen(be: Backend, snap: Snapshot, f: Fahrt) {
