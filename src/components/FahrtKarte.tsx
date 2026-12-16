@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import type { Buchung, BuchungStatus, Fahrt, Sitz, Snapshot } from '@/lib/types';
 import {
-  ALLE_SITZE,
+  sitzeFuer,
   abfahrt,
   binBeimAutoMoeglich,
   buchbar,
@@ -23,10 +23,10 @@ import { RoutenAnsicht } from './Route';
 import { BuchenDialog } from './BuchenDialog';
 import { IconHaken, IconUhr } from './Icons';
 
-export function sitzPersonen(snap: Snapshot, f: Fahrt): Record<Sitz, SitzPerson | null> {
+export function sitzPersonen(snap: Snapshot, f: Fahrt): Partial<Record<Sitz, SitzPerson | null>> {
   const plan = sitzbelegung(f, snap.buchungen.filter((b) => b.fahrt_id === f.id));
-  const r = {} as Record<Sitz, SitzPerson | null>;
-  for (const s of ALLE_SITZE) {
+  const r: Partial<Record<Sitz, SitzPerson | null>> = {};
+  for (const s of sitzeFuer(f.plaetze_gesamt)) {
     const b = plan[s];
     const p = b?.user_id ? snap.personen[b.user_id] : null;
     r[s] = b ? { id: b.id, name: p?.name ?? 'Gast', bild: p?.bild ?? null, beimAuto: !!b.bin_beim_auto_am, ich: b.user_id === snap.ich.id, kofferraum: !!b.kofferraum } : null;
@@ -160,10 +160,13 @@ export function MitfahrerFahrtKarte({ f, ersteKarte }: { f: Fahrt; ersteKarte: b
       </div>
 
       {abgesagt && <p className="rot klein">Diese Fahrt wurde abgesagt.{f.absage_grund ? ` ${f.absage_grund}` : ''}</p>}
-      <p className="klein leise" style={{ marginTop: -4 }}>Treffpunkt: {e.treffpunkt}</p>
+      <p className="klein leise" style={{ marginTop: -4 }}>
+        Treffpunkt: {e.treffpunkt}
+        {e.auto_modell ? ` · Auto: ${e.auto_modell}` : ''}
+      </p>
 
       <div className="reihe" style={{ alignItems: 'flex-start', gap: 16 }}>
-        <Sitzplan fahrer={fahrerPerson(snap)} bruder={bruder} sitze={sitzPersonen(snap, f)} breite={170} />
+        <Sitzplan fahrer={fahrerPerson(snap)} bruder={bruder} sitze={sitzPersonen(snap, f)} plaetze={f.plaetze_gesamt} farbe={snap.einstellungen?.auto_farbe} breite={170} />
         <div className="stapel" style={{ flex: 1, minWidth: 140, gap: 12 }}>
           <Bilderreihe snap={snap} f={f} />
           {meine?.status === 'abgelehnt' && meine.begruendung && <p className="klein" style={{ margin: 0 }}>„{meine.begruendung}“</p>}

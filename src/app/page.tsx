@@ -32,7 +32,7 @@ export default function FahrtenSeite() {
       <div className="stapel">
         <FahrtenBewerten />
         {kommende.length === 0 && (
-          <Leer bild={<div style={{ maxWidth: 200, margin: '0 auto' }}><AutoSeite raederDrehen={false} /></div>} titel="Gerade keine Fahrten geplant" text="Das Auto macht Pause. Schau später nochmal vorbei!" />
+          <Leer bild={<div style={{ maxWidth: 200, margin: '0 auto' }}><AutoSeite raederDrehen={false} farbe={snap.einstellungen?.auto_farbe} /></div>} titel="Gerade keine Fahrten geplant" text="Das Auto macht Pause. Schau später nochmal vorbei!" />
         )}
         {kommende.map((f, i) => (
           <MitfahrerFahrtKarte key={f.id} f={f} ersteKarte={i === 0} />

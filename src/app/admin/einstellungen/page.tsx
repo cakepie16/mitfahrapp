@@ -4,8 +4,10 @@ import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useApp, useSnap } from '@/components/AppContext';
 import { AdressSuche, BildAuswahl } from '@/components/Formular';
+import { Sitzplan } from '@/components/Sitzplan';
+import { gueltigeFarbe } from '@/components/Auto';
 import type { Einstellungen, Ort, PersonTyp } from '@/lib/types';
-import { abfahrt, fristen, wochentagName } from '@/lib/logic';
+import { abfahrt, belegtSitz, datumText, fristen, wochentagName, SITZE_MAX, SITZE_MIN, SITZE_STANDARD } from '@/lib/logic';
 import { icsDateiImportieren, synchronisieren } from '@/lib/admin';
 
 function Zahl({ label, wert, setzen, schritt = 1, min = 0, max, hilfe, einheit }: { label: string; wert: number; setzen: (n: number) => void; schritt?: number; min?: number; max?: number; hilfe?: string; einheit?: string }) {
@@ -179,6 +181,72 @@ function MeinProfil() {
   );
 }
 
+const LACKE: { name: string; farbe: string | null }[] = [
+  { name: 'Silbergrau', farbe: null },
+  { name: 'Weiß', farbe: '#f2f2f0' },
+  { name: 'Schwarz', farbe: '#2a2b2e' },
+  { name: 'Dunkelgrau', farbe: '#5f6368' },
+  { name: 'Rot', farbe: '#c62828' },
+  { name: 'Blau', farbe: '#1f5bb5' },
+  { name: 'Grün', farbe: '#2e7d32' },
+  { name: 'Gelb', farbe: '#f2c230' },
+];
+
+/** Auto: Sitzanzahl, Modell und Lackfarbe (mit Vorschau) */
+function AutoKarte({ e, set }: { e: Einstellungen; set: <K extends keyof Einstellungen>(k: K, v: Einstellungen[K]) => void }) {
+  const snap = useSnap();
+  const sitze = e.plaetze_gesamt + 1;
+  const farbe = gueltigeFarbe(e.auto_farbe) ? e.auto_farbe : null;
+  const eigene = farbe && !LACKE.some((l) => l.farbe === farbe);
+  return (
+    <div className="karte stapel">
+      <h2 style={{ margin: 0 }}>Auto</h2>
+      <div className="reihe" style={{ alignItems: 'flex-start', gap: 16 }}>
+        <div className="stapel" style={{ flex: 1, minWidth: 200, gap: 12 }}>
+          <label className="feld">
+            Sitze (mit Fahrer)
+            <select value={sitze} onChange={(x) => set('plaetze_gesamt', Number(x.target.value) - 1)}>
+              {Array.from({ length: SITZE_MAX - SITZE_MIN + 1 }, (_, i) => SITZE_MIN + i).map((n) => (
+                <option key={n} value={n}>
+                  {n} Sitze{n === SITZE_STANDARD ? ' (Standard)' : ''}
+                </option>
+              ))}
+            </select>
+            <span className="klein leise">
+              {sitze - 1 === 1 ? '1 Platz' : `${sitze - 1} Plätze`} für Mitfahrer{sitze >= 6 ? ' – mit dritter Sitzreihe' : ''}. Gilt für neue und kommende Fahrten.
+            </span>
+          </label>
+          <label className="feld">
+            Modell (freiwillig)
+            <input type="text" value={e.auto_modell ?? ''} maxLength={40} placeholder="z. B. VW Golf" onChange={(x) => set('auto_modell', x.target.value.trim() ? x.target.value : null)} />
+          </label>
+          <div className="feld">
+            Farbe (freiwillig)
+            <div className="reihe" style={{ gap: 8, flexWrap: 'wrap' }}>
+              {LACKE.map((l) => (
+                <button
+                  key={l.name}
+                  type="button"
+                  className={`lack${farbe === l.farbe ? ' gewaehlt' : ''}`}
+                  title={l.name}
+                  aria-label={l.name}
+                  aria-pressed={farbe === l.farbe}
+                  style={{ background: l.farbe ?? 'linear-gradient(135deg, #f6f6f7, #b8babe)' }}
+                  onClick={() => set('auto_farbe', l.farbe)}
+                />
+              ))}
+              <label className={`lack eigene${eigene ? ' gewaehlt' : ''}`} title="Eigene Farbe" style={eigene ? { background: farbe! } : undefined}>
+                <input type="color" value={farbe ?? '#888888'} onChange={(x) => set('auto_farbe', x.target.value)} aria-label="Eigene Farbe" />
+              </label>
+            </div>
+          </div>
+        </div>
+        <Sitzplan fahrer={{ name: snap.ich.name ?? 'Ich', bild: snap.meinBild }} bruder={null} sitze={{}} plaetze={e.plaetze_gesamt} farbe={farbe} breite={110} />
+      </div>
+    </div>
+  );
+}
+
 /** Wegpunkte legen die normale Strecke fest (z. B. „über Pasching und Oftering“). */
 function Wegpunkte({ liste, setzen }: { liste: Ort[]; setzen: (l: Ort[]) => void }) {
   const [neu, setNeu] = useState(0);
@@ -218,7 +286,7 @@ function Wegpunkte({ liste, setzen }: { liste: Ort[]; setzen: (l: Ort[]) => void
 }
 
 export default function EinstellungenSeite() {
-  const { be, aktion, neuLaden } = useApp();
+  const { be, aktion, neuLaden, toast } = useApp();
   const snap = useSnap();
   const [e, setE] = useState<Einstellungen>(snap.einstellungen!);
   const [bruderBild, setBruderBild] = useState<Blob | null>(null);
@@ -241,6 +309,20 @@ export default function EinstellungenSeite() {
         for (const f of snap.fahrten.filter((x) => (x.status === 'geplant' || x.status === 'vorgeschlagen') && abfahrt(x) > new Date())) {
           await be.aendern('fahrt', { id: f.id }, fristen(f, e));
         }
+      }
+      // Neue Sitzanzahl für kommende Fahrten übernehmen (nur wenn alle Zusagen noch Platz haben)
+      if (p.plaetze_gesamt != null) {
+        const zuVoll: string[] = [];
+        for (const f of snap.fahrten.filter((x) => (x.status === 'geplant' || x.status === 'vorgeschlagen') && abfahrt(x) > new Date() && x.plaetze_gesamt !== p.plaetze_gesamt)) {
+          const belegt = snap.buchungen.filter((b) => b.fahrt_id === f.id && belegtSitz(b)).length + (f.bruder_faehrt_mit ? 1 : 0);
+          if (belegt > p.plaetze_gesamt) {
+            zuVoll.push(datumText(f.datum));
+            continue;
+          }
+          await be.aendern('fahrt', { id: f.id }, { plaetze_gesamt: p.plaetze_gesamt });
+          await be.plaetzeAktualisieren(f.id);
+        }
+        if (zuVoll.length) setTimeout(() => toast(`Zu viele Zusagen für weniger Sitze – unverändert: ${zuVoll.join(', ')}`, true), 2500);
       }
       setBruderBild(null);
     }, 'Gespeichert').then(async () => {
@@ -294,6 +376,8 @@ export default function EinstellungenSeite() {
           </button>
         )}
       </div>
+
+      <AutoKarte e={e} set={set} />
 
       <div className="karte stapel">
         <h2 style={{ margin: 0 }}>Kosten</h2>

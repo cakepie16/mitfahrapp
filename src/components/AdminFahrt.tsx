@@ -308,6 +308,8 @@ export function AdminFahrtKarte({ f, offen = true }: { f: Fahrt; offen?: boolean
               fahrer={fahrerPerson(snap)}
               bruder={bruder}
               sitze={sitzPersonen(snap, f)}
+              plaetze={f.plaetze_gesamt}
+              farbe={e.auto_farbe}
               breite={180}
               tauschen={f.status === 'geplant' || f.status === 'vorgeschlagen' ? (id, ziel) => aktion(() => sitzTauschen(be, f, snap.buchungen, id, ziel)) : undefined}
               kofferraum={

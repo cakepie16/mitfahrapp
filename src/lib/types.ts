@@ -12,7 +12,7 @@ export type BuchungStatus =
   | 'kurzfristig_abgesagt'
   | 'gefahren'
   | 'nicht_erschienen';
-export type Sitz = 'beifahrer' | 'hinten_links' | 'hinten_mitte' | 'hinten_rechts';
+export type Sitz = 'beifahrer' | 'hinten_links' | 'hinten_mitte' | 'hinten_rechts' | 'dritte_links' | 'dritte_rechts';
 export type ZielTyp = 'bahnhof' | 'heimadresse' | 'andere';
 export type PersonTyp = 'ich' | 'bruder';
 
@@ -85,6 +85,8 @@ export interface Einstellungen {
   wegpunkte?: Ort[] | null; // normale Strecke Schule → Zuhause führt über diese Punkte (in Fahrtrichtung)
   pause_von?: string | null; // keine Fahrten vorschlagen ab diesem Tag (YYYY-MM-DD) …
   pause_bis?: string | null; // … bis einschließlich diesem Tag (leer = bis auf Weiteres)
+  auto_modell?: string | null; // z. B. „VW Golf“ (freiwillig)
+  auto_farbe?: string | null; // Lackfarbe #rrggbb (freiwillig, ohne = silbergrau)
 }
 
 export interface Fahrt {

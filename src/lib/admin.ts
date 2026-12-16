@@ -17,6 +17,7 @@ import {
   minZuZeit,
   naechsterSitz,
   sitzbelegung,
+  sitzeFuer,
   tageAddieren,
   unterrichtsende,
   vorname,
@@ -151,9 +152,9 @@ export async function bruderSetzen(be: Backend, snap: Snapshot, f: Fahrt, mit: b
       await benachrichtigen(be, [raus.user_id], 'Platz leider weg', `Für ${fahrtText(f)} brauche ich deinen Platz doch für meinen Bruder. Sorry!`, f.id);
       raus.status = 'abgelehnt';
     }
-    const beifahrer = sitzbelegung({ bruder_faehrt_mit: false }, vonFahrt).beifahrer;
+    const beifahrer = sitzbelegung({ bruder_faehrt_mit: false, plaetze_gesamt: f.plaetze_gesamt }, vonFahrt).beifahrer;
     if (beifahrer && beifahrer.status !== 'abgelehnt') {
-      const neu = naechsterSitz({ bruder_faehrt_mit: true }, vonFahrt.filter((b) => b.id !== beifahrer.id && b.status !== 'abgelehnt'));
+      const neu = naechsterSitz({ bruder_faehrt_mit: true, plaetze_gesamt: f.plaetze_gesamt }, vonFahrt.filter((b) => b.id !== beifahrer.id && b.status !== 'abgelehnt'));
       await be.aendern('buchung', { id: beifahrer.id }, { sitzplatz: neu });
     }
   }
@@ -163,6 +164,7 @@ export async function bruderSetzen(be: Backend, snap: Snapshot, f: Fahrt, mit: b
 
 export async function sitzTauschen(be: Backend, f: Fahrt, buchungen: Buchung[], buchungId: string, ziel: Sitz) {
   if (ziel === 'beifahrer' && f.bruder_faehrt_mit) return;
+  if (!sitzeFuer(f.plaetze_gesamt).includes(ziel)) return;
   const plan = sitzbelegung(f, buchungen.filter((b) => b.fahrt_id === f.id));
   const wer = buchungen.find((b) => b.id === buchungId);
   if (!wer) return;

@@ -82,7 +82,7 @@ export function plaetzeFuerMitfahrer(f: Pick<Fahrt, 'plaetze_gesamt' | 'bruder_f
   return f.plaetze_gesamt - (f.bruder_faehrt_mit ? 1 : 0);
 }
 
-/** Freie Plätze = 4 − (1 falls Bruder) − angenommene Mitfahrer */
+/** Freie Plätze = Plätze für Mitfahrer − (1 falls Bruder) − angenommene Mitfahrer */
 export function freiePlaetze(f: Pick<Fahrt, 'id' | 'plaetze_gesamt' | 'bruder_faehrt_mit'>, buchungen: Pick<Buchung, 'fahrt_id' | 'status'>[]) {
   const angenommen = buchungen.filter((b) => b.fahrt_id === f.id && belegtSitz(b)).length;
   return Math.max(0, plaetzeFuerMitfahrer(f) - angenommen);
@@ -90,14 +90,43 @@ export function freiePlaetze(f: Pick<Fahrt, 'id' | 'plaetze_gesamt' | 'bruder_fa
 
 // ---------- Sitzplan ----------
 
-export const RUECKSITZE: Sitz[] = ['hinten_rechts', 'hinten_links', 'hinten_mitte'];
-export const ALLE_SITZE: Sitz[] = ['beifahrer', ...RUECKSITZE];
+/** Alle möglichen Sitze (bis 7-Sitzer), in Anzeige-Reihenfolge */
+export const ALLE_SITZE: Sitz[] = ['beifahrer', 'hinten_links', 'hinten_mitte', 'hinten_rechts', 'dritte_links', 'dritte_rechts'];
+/** In dieser Reihenfolge werden Sitze bei Zusagen vergeben */
+const VERGABE: Sitz[] = ['beifahrer', 'hinten_rechts', 'hinten_links', 'hinten_mitte', 'dritte_rechts', 'dritte_links'];
+
+/** Sitze im Auto inklusive Fahrer */
+export const SITZE_MIN = 2;
+export const SITZE_MAX = 7;
+export const SITZE_STANDARD = 5;
+
+/** Welche Sitze hat ein Auto mit so vielen Plätzen für Mitfahrer (Sitze ohne Fahrer)? */
+export function sitzeFuer(plaetze: number): Sitz[] {
+  const p = Math.round(plaetze);
+  if (p <= 1) return ['beifahrer'];
+  if (p === 2) return ['beifahrer', 'hinten_mitte'];
+  if (p === 3) return ['beifahrer', 'hinten_links', 'hinten_rechts'];
+  if (p === 4) return ['beifahrer', 'hinten_links', 'hinten_mitte', 'hinten_rechts'];
+  if (p === 5) return ['beifahrer', 'hinten_links', 'hinten_rechts', 'dritte_links', 'dritte_rechts'];
+  return [...ALLE_SITZE];
+}
+
+/** Hat das Auto eine dritte Sitzreihe? */
+export const dritteReihe = (plaetze: number) => sitzeFuer(plaetze).includes('dritte_links');
+
+/** Sitze, auf die Mitfahrer verteilt werden (ohne Beifahrersitz, wenn der Bruder mitfährt) */
+function vergabeReihe(f: Pick<Fahrt, 'bruder_faehrt_mit' | 'plaetze_gesamt'>): Sitz[] {
+  const da = sitzeFuer(f.plaetze_gesamt);
+  return VERGABE.filter((s) => da.includes(s) && !(s === 'beifahrer' && f.bruder_faehrt_mit));
+}
 
 export const SITZ_NAME: Record<Sitz, string> = {
   beifahrer: 'Beifahrersitz',
   hinten_links: 'hinten links',
   hinten_mitte: 'hinten Mitte',
   hinten_rechts: 'hinten rechts',
+  dritte_links: 'dritte Reihe links',
+  dritte_rechts: 'dritte Reihe rechts',
 };
 
 /**
@@ -106,20 +135,20 @@ export const SITZ_NAME: Record<Sitz, string> = {
  * (zuerst Beifahrer, falls der Bruder nicht mitfährt, dann die Rücksitze).
  */
 export function sitzbelegung<B extends Pick<Buchung, 'id' | 'status' | 'sitzplatz' | 'erstellt_am'> & { entschieden_am?: string | null }>(
-  f: Pick<Fahrt, 'bruder_faehrt_mit'>,
+  f: Pick<Fahrt, 'bruder_faehrt_mit' | 'plaetze_gesamt'>,
   buchungen: B[],
 ): Record<Sitz, B | null> {
-  const plan: Record<Sitz, B | null> = { beifahrer: null, hinten_links: null, hinten_mitte: null, hinten_rechts: null };
+  const plan = Object.fromEntries(ALLE_SITZE.map((s) => [s, null])) as Record<Sitz, B | null>;
+  const reihe = vergabeReihe(f);
   const reihenfolge = buchungen
     .filter(belegtSitz)
     .sort((a, b) => (a.entschieden_am ?? a.erstellt_am).localeCompare(b.entschieden_am ?? b.erstellt_am));
   const offen: B[] = [];
   for (const b of reihenfolge) {
     const s = b.sitzplatz;
-    if (s && !plan[s] && !(s === 'beifahrer' && f.bruder_faehrt_mit)) plan[s] = b;
+    if (s && reihe.includes(s) && !plan[s]) plan[s] = b;
     else offen.push(b);
   }
-  const reihe: Sitz[] = f.bruder_faehrt_mit ? RUECKSITZE : ALLE_SITZE;
   for (const b of offen) {
     const frei = reihe.find((s) => !plan[s]);
     if (frei) plan[frei] = b;
@@ -128,10 +157,9 @@ export function sitzbelegung<B extends Pick<Buchung, 'id' | 'status' | 'sitzplat
 }
 
 /** Nächster freier Sitz für eine neue Zusage. */
-export function naechsterSitz(f: Pick<Fahrt, 'bruder_faehrt_mit'>, angenommene: Parameters<typeof sitzbelegung>[1]): Sitz | null {
+export function naechsterSitz(f: Pick<Fahrt, 'bruder_faehrt_mit' | 'plaetze_gesamt'>, angenommene: Parameters<typeof sitzbelegung>[1]): Sitz | null {
   const plan = sitzbelegung(f, angenommene);
-  const reihe: Sitz[] = f.bruder_faehrt_mit ? RUECKSITZE : ALLE_SITZE;
-  return reihe.find((s) => !plan[s]) ?? null;
+  return vergabeReihe(f).find((s) => !plan[s]) ?? null;
 }
 
 // ---------- Zuverlässigkeit und Rangliste ----------

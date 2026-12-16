@@ -87,7 +87,7 @@ export default function AdminStart() {
       {naechste ? (
         <AdminFahrtKarte f={naechste} />
       ) : (
-        <Leer bild={<div style={{ maxWidth: 200, margin: '0 auto' }}><AutoSeite raederDrehen={false} /></div>} titel="Keine Fahrt geplant" text="Bestätige einen Vorschlag oder lege eine Fahrt an.">
+        <Leer bild={<div style={{ maxWidth: 200, margin: '0 auto' }}><AutoSeite raederDrehen={false} farbe={e.auto_farbe} /></div>} titel="Keine Fahrt geplant" text="Bestätige einen Vorschlag oder lege eine Fahrt an.">
           <Link className="knopf" href="/admin/fahrten">
             Zu den Fahrten
           </Link>
