@@ -24,7 +24,7 @@ import { Sitzplan } from './Sitzplan';
 import { autoListe, autoVon } from '@/lib/auto';
 import { fahrerName, fahrtEinstellungen, istAdminFahrt } from '@/lib/fahrer';
 import { Bilderreihe, FreiText, fahrerPerson, sitzPersonen } from './FahrtKarte';
-import { RoutenAnsicht } from './Route';
+import { RoutenAnsicht, useRoutenPlan } from './Route';
 import { Avatar, Dialog, Sterne } from './Ui';
 import { IconHaken, IconKreuz, IconUhr } from './Icons';
 
@@ -60,7 +60,16 @@ function AnfrageZeile({ b, f, voll }: { b: Buchung; f: Fahrt; voll: boolean }) {
   const [frageOffen, setFrageOffen] = useState(false);
   const [frage, setFrage] = useState('');
   const geaendert = !!b.geaendert_am && (!b.rueckfrage_am || b.geaendert_am > b.rueckfrage_am);
-  const kosten = extrakosten(b.umweg_km ?? 0, kostenParameter(f, fahrtEinstellungen(snap, f)!));
+  const preis = kostenParameter(f, fahrtEinstellungen(snap, f)!);
+  // Anteil am Umweg, wenn diese Anfrage zu den bereits Angenommenen dazukommt:
+  // Wer zum selben Ziel will, teilt sich den Umweg (und damit die Kosten).
+  const { plan } = useRoutenPlan(f, b.ziel_lat != null && b.ziel_lng != null ? { id: b.id, pos: { lat: b.ziel_lat, lng: b.ziel_lng } } : null);
+  const halt = plan?.halte.find((h) => h.id === b.id);
+  const alleinKm = b.umweg_km ?? 0;
+  const anteilKm = halt ? halt.anteilKm : alleinKm;
+  const anteilMin = halt ? halt.anteilMin : b.umweg_min ?? 0;
+  const geteilt = !!halt && alleinKm - anteilKm > 0.05;
+  const kosten = extrakosten(anteilKm, preis);
   const warte = b.status === 'warteliste';
   return (
     <div className="kachel stapel" style={{ gap: 8 }}>
@@ -82,8 +91,13 @@ function AnfrageZeile({ b, f, voll }: { b: Buchung; f: Fahrt; voll: boolean }) {
             Ziel: <strong>{b.zieladresse}</strong>
           </div>
           <div className="klein">
-            Umweg: <strong>{(b.umweg_km ?? 0) === 0 ? 'keiner' : `+${km(b.umweg_km ?? 0)}, +${Math.round(b.umweg_min ?? 0)} Min`}</strong> · Extrakosten ca. {euro(kosten)}
+            Umweg: <strong>{anteilKm === 0 ? 'keiner' : `+${km(anteilKm)}, +${Math.round(anteilMin)} Min`}</strong> · Extrakosten ca. {euro(kosten)}
           </div>
+          {geteilt && (
+            <div className="klein leise">
+              Allein wären es +{km(alleinKm)} ({euro(extrakosten(alleinKm, preis))}) – der Umweg wird mit den anderen geteilt.
+            </div>
+          )}
           {b.nachricht && <div className="klein" style={{ marginTop: 4 }}>„{b.nachricht}“</div>}
           {b.rueckfrage && (
             <div className="klein leise" style={{ marginTop: 4 }}>

@@ -58,3 +58,11 @@ test('Mehrere steigen an derselben Stelle aus: Haltezeit nur einmal', async () =
   assert.ok(Math.abs(plan.gesamt.min - (plan.gesamt.km + 2)) < 1e-9);
   assert.ok(x.ankunftMin > amBahnhof[0].ankunftMin);
 });
+
+test('Gleiches Ziel: Umweg und Kosten werden gleichmäßig aufgeteilt', async () => {
+  const B = { lat: 5, lng: 0 }; // Ziel abseits der Strecke
+  const allein = await planeRoute(routing as never, [S, V, H], [{ id: 'a', pos: B }]);
+  const zu3 = await planeRoute(routing as never, [S, V, H], ['a', 'b', 'c'].map((id) => ({ id, pos: B })));
+  assert.ok(Math.abs(zu3.umwegKm - allein.umwegKm) < 1e-9, 'der Umweg selbst bleibt gleich');
+  for (const h of zu3.halte) assert.ok(Math.abs(h.anteilKm - allein.umwegKm / 3) < 1e-9, 'jeder zahlt ein Drittel');
+});

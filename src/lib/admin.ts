@@ -49,6 +49,13 @@ export async function anfrageEntscheiden(be: Backend, snap: Snapshot, b: Buchung
     const sitz = naechsterSitz(f, vonFahrt);
     await be.aendern('buchung', { id: b.id }, { status: 'angenommen', sitzplatz: sitz, entschieden_am: jetztIso(), begruendung: begruendung || null, warteliste_position: null });
     await benachrichtigen(be, [b.user_id], 'Einsteigen bitte!', `Deine Mitfahrt am ${fahrtText(f)} ist zugesagt.${begruendung ? ` „${begruendung}“` : ''}`, f.id);
+    // Umweg und Kosten sofort neu aufteilen (z. B. mehrere zum selben Ziel teilen sich den Umweg)
+    const nachher = { ...snap, buchungen: snap.buchungen.map((x) => (x.id === b.id ? { ...x, status: 'angenommen' as const, sitzplatz: sitz } : x)) };
+    try {
+      await kostenAktualisieren(be, nachher, f, false);
+    } catch (err) {
+      console.warn('Kosten aufteilen fehlgeschlagen', err);
+    }
   } else {
     await be.aendern('buchung', { id: b.id }, { status: 'abgelehnt', entschieden_am: jetztIso(), begruendung: begruendung || null, warteliste_position: null });
     await benachrichtigen(be, [b.user_id], 'Diesmal leider nicht', `Für ${fahrtText(f)} klappt es leider nicht.${begruendung ? ` „${begruendung}“` : ''}`, f.id);
