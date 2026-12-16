@@ -15,3 +15,7 @@ Spezifikation Mitfahr-App.md
 # Passwörter/Geheimnisse niemals hochladen
 passwort*.txt
 *.secret
+
+# Datensicherungen (enthalten persönliche Daten)
+sicherung/
+*.csv
