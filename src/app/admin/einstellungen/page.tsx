@@ -8,7 +8,7 @@ import { AdressSuche, BildAuswahl } from '@/components/Formular';
 import type { Einstellungen, Ort, PersonTyp } from '@/lib/types';
 import { autoListe, standardAuto } from '@/lib/auto';
 import { wochentagName } from '@/lib/logic';
-import { icsDateiImportieren, kommendeFahrtenAnpassen, synchronisieren } from '@/lib/admin';
+import { icsDateiImportieren, kommendeFahrtenAnpassen, synchronisieren, vergangeneNeuBerechnen } from '@/lib/admin';
 import { istAdminFahrt } from '@/lib/fahrer';
 
 function Stundenplan() {
@@ -321,6 +321,17 @@ export default function EinstellungenSeite() {
       <Stundenplan />
       <button className="knopf leer" onClick={() => aktion(() => synchronisieren(be, snap, true), 'Fahrtvorschläge aktualisiert')}>
         Fahrtvorschläge jetzt neu berechnen
+      </button>
+      <button
+        className="knopf leer"
+        onClick={() =>
+          aktion(async () => {
+            const n = await vergangeneNeuBerechnen(be, snap);
+            toast(n ? `${n} vergangene Fahrt${n > 1 ? 'en' : ''} neu berechnet` : 'Keine vergangenen Fahrten mit Mitfahrern');
+          })
+        }
+      >
+        Umwege und Kosten vergangener Fahrten neu berechnen
       </button>
     </div>
   );

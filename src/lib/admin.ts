@@ -2,7 +2,7 @@
 import type { Backend } from './backend/types';
 import type { Auto, Buchung, Einstellungen, Fahrt, Sitz, Snapshot, StundenplanTag } from './types';
 import { autoListe, autoVon, standardAuto } from './auto';
-import { binFahrer, fahrtEinstellungen, istAdminFahrt } from './fahrer';
+import { binFahrer, darfVerwalten, fahrtEinstellungen, istAdminFahrt } from './fahrer';
 import {
   abfahrt,
   addMin,
@@ -263,6 +263,20 @@ export async function fahrtPlanen(routing: Routing, snap: Snapshot, f: Fahrt): P
 const anders = (a: number | null | undefined, b: number, toleranz = 0.01) => a == null || Math.abs(a - b) > toleranz;
 
 /** Umweg-Anteile, Extrakosten, Fahrzeit und Strecke pro angenommener Buchung aktualisieren. */
+/**
+ * Umwege und Kosten abgeschlossener Fahrten mit der aktuellen Strecke neu berechnen (z. B. nach dem
+ * korrigierten Bahnhof). Verbrauch und Spritpreis bleiben die Werte, die bei der Fahrt galten.
+ */
+export async function vergangeneNeuBerechnen(be: Backend, snap: Snapshot): Promise<number> {
+  let n = 0;
+  for (const f of snap.fahrten.filter((x) => x.status === 'abgeschlossen' && darfVerwalten(snap, x))) {
+    if (!snap.buchungen.some((b) => b.fahrt_id === f.id && belegtSitz(b))) continue;
+    await kostenAktualisieren(be, snap, f, false);
+    n++;
+  }
+  return n;
+}
+
 async function kostenAktualisieren(be: Backend, snap: Snapshot, f: Fahrt, abschluss: boolean) {
   const plan = await fahrtPlanen(be.routing, snap, f);
   if (!plan) return;
