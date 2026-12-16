@@ -4,7 +4,7 @@ import { useSnap } from '@/components/AppContext';
 import { DosenRechnung, Kachel, ZeitraumAuswahl, useZeitraum } from '@/components/Statistik';
 import { zeitraumGrenzen } from '@/lib/zeitraum';
 import { eigeneStatistik, kmVergleich } from '@/lib/stats';
-import { datumText, dauerText, euro, km, rundeAufHalbe, zuverlaessigkeit } from '@/lib/logic';
+import { datumText, dauerText, euro, km, zuverlaessigkeit } from '@/lib/logic';
 import Link from 'next/link';
 
 export default function EigeneStatistikSeite() {
@@ -68,7 +68,7 @@ export default function EigeneStatistikSeite() {
                 {s.liste.map((x) => (
                   <tr key={x.fahrtId}>
                     <td>{datumText(x.datum, undefined, true)} {x.datum.slice(0, 4)}</td>
-                    <td className="zahl">{x.kosten < 0.25 ? 'fast nix' : euro(rundeAufHalbe(x.kosten), true)}</td>
+                    <td className="zahl">{x.kosten < 0.05 ? 'fast nix' : euro(Math.round(x.kosten * 10) / 10, true)}</td>
                   </tr>
                 ))}
               </tbody>
