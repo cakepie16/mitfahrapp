@@ -18,7 +18,7 @@ import {
 } from '@/lib/logic';
 import { useApp, useSnap } from './AppContext';
 import { autoNameZeigen, autoVon } from '@/lib/auto';
-import { fahrerName, fahrtEinstellungen } from '@/lib/fahrer';
+import { fahrerName, fahrtEinstellungen, hatEigenenStart } from '@/lib/fahrer';
 import { Sitzplan, type SitzPerson } from './Sitzplan';
 import { FahrtFotos } from './FahrtFotos';
 import { Avatar, useBestaetigen } from './Ui';
@@ -167,7 +167,13 @@ export function MitfahrerFahrtKarte({ f, ersteKarte }: { f: Fahrt; ersteKarte: b
       {abgesagt && <p className="rot klein">Diese Fahrt wurde abgesagt.{f.absage_grund ? ` ${f.absage_grund}` : ''}</p>}
       <p className="klein leise" style={{ marginTop: -4 }}>
         {snap.fahrer.some((x) => x.status === 'aktiv') && <>Fahrer: <strong>{fahrerName(snap, f)}</strong> · </>}
-        Treffpunkt: {e.treffpunkt}
+        {hatEigenenStart(f) ? (
+          <>
+            <span className="marke schwarz">Anderer Start</span> Treffpunkt: <strong>{e.treffpunkt}</strong>
+          </>
+        ) : (
+          <>Treffpunkt: {e.treffpunkt}</>
+        )}
         {autoNameZeigen(e, autoVon(e, f)) ? ` · Auto: ${autoVon(e, f).name}` : ''}
       </p>
 

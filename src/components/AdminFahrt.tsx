@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import type { Buchung, Fahrt } from '@/lib/types';
+import type { Buchung, Fahrt, Ort } from '@/lib/types';
 import {
   abfahrt,
   addMin,
@@ -18,12 +18,13 @@ import {
   zeitZuMin,
   zuverlaessigkeit,
 } from '@/lib/logic';
-import { ablehnungZuruecknehmen, anfrageEntscheiden, abschlussSetzen, rueckfrageSenden, bruderSetzen, belegtePlaetze, fahrtAutoSetzen, bruderSoll, fahrtAbsagen, fahrtBestaetigen, fahrtVerschieben, fahrtVerwerfen, sitzTauschen } from '@/lib/admin';
+import { ablehnungZuruecknehmen, anfrageEntscheiden, abschlussSetzen, rueckfrageSenden, bruderSetzen, belegtePlaetze, fahrtAutoSetzen, bruderSoll, fahrtAbsagen, fahrtBestaetigen, fahrtStartSetzen, fahrtVerschieben, fahrtVerwerfen, sitzTauschen } from '@/lib/admin';
 import { useApp, useSnap } from './AppContext';
 import { Sitzplan } from './Sitzplan';
 import { FahrtFotos } from './FahrtFotos';
 import { autoListe, autoVon } from '@/lib/auto';
-import { fahrerName, fahrtEinstellungen, istAdminFahrt } from '@/lib/fahrer';
+import { einstellungenFuer, fahrerName, fahrtEinstellungen, hatEigenenStart, istAdminFahrt } from '@/lib/fahrer';
+import { AdressSuche } from './Formular';
 import { Bilderreihe, FreiText, fahrerPerson, sitzPersonen } from './FahrtKarte';
 import { RoutenAnsicht, useRoutenPlan } from './Route';
 import { Avatar, Dialog, Sterne } from './Ui';
@@ -208,6 +209,38 @@ function SpaeterDialog({ f, schliessen }: { f: Fahrt; schliessen: () => void }) 
   );
 }
 
+function StartDialog({ f, schliessen }: { f: Fahrt; schliessen: () => void }) {
+  const { be, aktion } = useApp();
+  const snap = useSnap();
+  const eigen = hatEigenenStart(f);
+  const [ort, setOrt] = useState<Ort | null>(eigen ? { label: f.start_adresse || 'Anderer Start', lat: f.start_lat!, lng: f.start_lng! } : null);
+  const basis = einstellungenFuer(snap, f.fahrer_id);
+  const schule = basis?.schul_lat != null && basis.schul_lng != null ? { lat: basis.schul_lat, lng: basis.schul_lng } : null;
+  const setzen = (o: Ort | null) =>
+    aktion(() => fahrtStartSetzen(be, snap, f, o), o ? 'Neuer Start – alle wissen Bescheid' : 'Wieder ab der Schule – alle wissen Bescheid').then(schliessen);
+  const gleich = eigen && ort?.lat === f.start_lat && ort?.lng === f.start_lng;
+  return (
+    <Dialog offen titel="Woanders losfahren" schliessen={schliessen}>
+      <div className="stapel">
+        <p className="leise" style={{ margin: 0 }}>
+          Von wo fährst du bei dieser Fahrt los? Alle Mitfahrer und die Warteliste werden sofort benachrichtigt. Route, Umwege und Kosten passen sich an.
+        </p>
+        <AdressSuche wert={ort} aendern={setOrt} nahe={schule} platzhalter="z. B. Sporthalle, Bahnhof …" autoFocus />
+        <div className="reihe">
+          <button className="knopf schwarz" disabled={!ort || gleich} onClick={() => ort && setzen(ort)}>
+            Übernehmen
+          </button>
+          {eigen && (
+            <button className="knopf leer" onClick={() => setzen(null)}>
+              Doch an der Schule
+            </button>
+          )}
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
 function AbsagenDialog({ f, schliessen }: { f: Fahrt; schliessen: () => void }) {
   const { be, aktion } = useApp();
   const snap = useSnap();
@@ -257,7 +290,7 @@ export function AdminFahrtKarte({ f, offen = true }: { f: Fahrt; offen?: boolean
   const snap = useSnap();
   const e = fahrtEinstellungen(snap, f)!;
   const adminFahrt = istAdminFahrt(f);
-  const [dialog, setDialog] = useState<null | 'spaeter' | 'absagen' | 'bruder'>(null);
+  const [dialog, setDialog] = useState<null | 'spaeter' | 'start' | 'absagen' | 'bruder'>(null);
   const [aufgeklappt, setAufgeklappt] = useState(offen);
   const vonFahrt = snap.buchungen.filter((b) => b.fahrt_id === f.id);
   const frei = freiePlaetze(f, vonFahrt);
@@ -294,6 +327,7 @@ export function AdminFahrtKarte({ f, offen = true }: { f: Fahrt; offen?: boolean
             {!adminFahrt && snap.ich.rolle === 'admin' && <span className="marke schwarz">Fahrer: {fahrerName(snap, f)}</span>}
             {autos.length > 1 && <span className="marke grau">{auto.name}</span>}
           </div>
+          {hatEigenenStart(f) && <div className="klein">Start: <strong>{f.start_adresse || 'anderer Ort'}</strong></div>}
         </div>
         <div className="stapel" style={{ gap: 6, alignItems: 'flex-end' }}>
           {f.status === 'vorgeschlagen' && <span className="marke grau">Vorschlag</span>}
@@ -386,6 +420,9 @@ export function AdminFahrtKarte({ f, offen = true }: { f: Fahrt; offen?: boolean
                       <button className="knopf klein" onClick={() => setDialog('spaeter')}>
                         Später losfahren
                       </button>
+                      <button className="knopf klein" onClick={() => setDialog('start')}>
+                        Woanders losfahren
+                      </button>
                       <button className="knopf leer klein" onClick={() => setDialog('absagen')}>
                         Absagen
                       </button>
@@ -432,6 +469,7 @@ export function AdminFahrtKarte({ f, offen = true }: { f: Fahrt; offen?: boolean
       )}
 
       {dialog === 'spaeter' && <SpaeterDialog f={f} schliessen={() => setDialog(null)} />}
+      {dialog === 'start' && <StartDialog f={f} schliessen={() => setDialog(null)} />}
       {dialog === 'absagen' && <AbsagenDialog f={f} schliessen={() => setDialog(null)} />}
       {dialog === 'bruder' && <BruderKonfliktDialog f={f} schliessen={() => setDialog(null)} />}
     </article>

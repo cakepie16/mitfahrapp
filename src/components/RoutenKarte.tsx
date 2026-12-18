@@ -20,14 +20,16 @@ interface Props {
   reihenfolge: LatLng[] | null; // geplante Strecke mit allen Halten (aus dem Routenplan)
   halte: KartenHalt[]; // in optimierter Reihenfolge
   hoehe?: number;
+  startName?: string; // ohne Angabe: Schule
 }
 
 const SCHULE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10 12 5l9 5-9 5z"/><path d="M7 12.5V17c3 2 7 2 10 0v-4.5"/></svg>';
+const START = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21V4"/><path d="M6 4h11l-2.5 4L17 12H6"/></svg>';
 const HAUS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11 12 4l8 7"/><path d="M6 10v10h12V10"/></svg>';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-export function RoutenKarte({ routing, weg, reihenfolge, halte, hoehe = 230 }: Props) {
+export function RoutenKarte({ routing, weg, reihenfolge, halte, hoehe = 230, startName }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const karte = useRef<import('leaflet').Map | null>(null);
   const ebene = useRef<import('leaflet').LayerGroup | null>(null);
@@ -77,7 +79,7 @@ export function RoutenKarte({ routing, weg, reihenfolge, halte, hoehe = 230 }: P
             icon: L.divIcon({ className: '', html: `<div class="ort-marker" title="${esc(titel)}">${svg}</div>`, iconSize: [28, 28], iconAnchor: [14, 14] }),
             title: titel,
           }).addTo(g);
-        ort(s, SCHULE, 'Schule');
+        ort(s, startName ? START : SCHULE, startName ?? 'Schule');
         ort(e, HAUS, 'Zuhause (Fahrer)');
         halte.forEach((h, i) => {
           const bild = h.bild ? `background-image:url('${h.bild.replace(/'/g, '%27')}')` : '';

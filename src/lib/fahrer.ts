@@ -36,9 +36,22 @@ export function mitFahrerWerten(e: Einstellungen, fa: Partial<FahrerDaten>): Ein
   return x;
 }
 
-/** Einstellungen, die für diese Fahrt gelten (Route, Umweg, Kosten, Fristen, Auto) */
-export function fahrtEinstellungen(snap: Pick<Snapshot, 'einstellungen' | 'fahrer'>, f: Pick<Fahrt, 'fahrer_id'>): Einstellungen | null {
-  return einstellungenFuer(snap, f.fahrer_id);
+/** Startet die Fahrt woanders als an der Schule? */
+export const hatEigenenStart = (f: Pick<Fahrt, 'start_lat' | 'start_lng'>) => f.start_lat != null && f.start_lng != null;
+
+/**
+ * Einstellungen, die für diese Fahrt gelten (Route, Umweg, Kosten, Fristen, Auto).
+ * Startet die Fahrt woanders, ersetzt dieser Ort die Schule und den Treffpunkt; die festen
+ * Wegpunkte (gedacht für die Strecke ab der Schule) entfallen dann.
+ */
+export function fahrtEinstellungen(
+  snap: Pick<Snapshot, 'einstellungen' | 'fahrer'>,
+  f: Pick<Fahrt, 'fahrer_id'> & Partial<Pick<Fahrt, 'start_adresse' | 'start_lat' | 'start_lng'>>,
+): Einstellungen | null {
+  const e = einstellungenFuer(snap, f.fahrer_id);
+  if (!e || f.start_lat == null || f.start_lng == null) return e;
+  const name = f.start_adresse || 'Anderer Start';
+  return { ...e, schuladresse: name, schul_lat: f.start_lat, schul_lng: f.start_lng, treffpunkt: name, wegpunkte: [] };
 }
 
 /** Nur die Fahrer-Felder aus Einstellungen (zum Speichern in der Tabelle „fahrer“) */

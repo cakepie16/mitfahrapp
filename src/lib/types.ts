@@ -106,6 +106,9 @@ export interface Fahrt {
   plaetze_gesamt: number;
   auto_id?: string | null; // mit welchem Auto (leer = Standardauto)
   fahrer_id?: string | null; // wer fährt (leer = der Admin)
+  start_adresse?: string | null; // woanders losfahren (leer = an der Schule)
+  start_lat?: number | null;
+  start_lng?: number | null;
   bruder_faehrt_mit: boolean;
   bruder_manuell_gesetzt: boolean;
   buchungsschluss: string | null; // ISO

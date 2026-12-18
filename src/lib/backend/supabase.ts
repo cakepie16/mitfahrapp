@@ -26,6 +26,8 @@ function fahrtNormal(f: Fahrt): Fahrt {
     verschleiss_eur_km: f.verschleiss_eur_km == null ? null : Number(f.verschleiss_eur_km),
     basisdistanz_km: f.basisdistanz_km == null ? null : Number(f.basisdistanz_km),
     basisdauer_min: f.basisdauer_min == null ? null : Number(f.basisdauer_min),
+    start_lat: f.start_lat == null ? null : Number(f.start_lat),
+    start_lng: f.start_lng == null ? null : Number(f.start_lng),
   };
 }
 

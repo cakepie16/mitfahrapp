@@ -3,6 +3,8 @@
 import { useState } from 'react';
 import { useApp, useSnap } from './AppContext';
 import { Dialog } from './Ui';
+import { AdressSuche } from './Formular';
+import type { Ort } from '@/lib/types';
 import { isoDatum, minZuZeit, unterrichtsende, zeitZuMin, bruderImFenster, hhmm } from '@/lib/logic';
 import { neueFahrt } from '@/lib/admin';
 import { autoListe, standardAuto } from '@/lib/auto';
@@ -27,6 +29,9 @@ export function NeueFahrt({ schliessen, fahrerId = null }: { schliessen: () => v
   const autos = autoListe(e);
   const [autoId, setAutoId] = useState(standardAuto(e).id);
   const auto = autos.find((x) => x.id === autoId) ?? standardAuto(e);
+  const [woanders, setWoanders] = useState(false);
+  const [startOrt, setStartOrt] = useState<Ort | null>(null);
+  const schule = e.schul_lat != null && e.schul_lng != null ? { lat: e.schul_lat, lng: e.schul_lng } : null;
   const eigene = (f: { fahrer_id?: string | null }) => (f.fahrer_id ?? null) === fahrerId;
   const schonDa = snap.fahrten.some((f) => eigene(f) && f.datum === datum && f.status !== 'verworfen' && f.status !== 'abgesagt');
   return (
@@ -58,10 +63,18 @@ export function NeueFahrt({ schliessen, fahrerId = null }: { schliessen: () => v
             </select>
           </label>
         )}
+        <label className="feld">
+          Start
+          <select value={woanders ? 'woanders' : 'schule'} onChange={(x) => setWoanders(x.target.value === 'woanders')}>
+            <option value="schule">Schule{e.schuladresse ? ` (${e.schuladresse.split(',')[0]})` : ''}</option>
+            <option value="woanders">Woanders losfahren …</option>
+          </select>
+        </label>
+        {woanders && <AdressSuche wert={startOrt} aendern={setStartOrt} nahe={schule} platzhalter="z. B. Sporthalle, Bahnhof …" autoFocus />}
         {schonDa && <p className="klein rot" style={{ margin: 0 }}>An diesem Tag hast du schon eine Fahrt.</p>}
         <button
           className="knopf rot"
-          disabled={!datum || !zeit}
+          disabled={!datum || !zeit || (woanders && !startOrt)}
           onClick={() =>
             aktion(async () => {
               await be.einfuegen(
@@ -70,6 +83,7 @@ export function NeueFahrt({ schliessen, fahrerId = null }: { schliessen: () => v
                   bruder_faehrt_mit: bruder && auto.plaetze > 0,
                   unterrichtsende_vorschlag: ende,
                   ...(fahrerId ? { fahrer_id: fahrerId } : {}),
+                  ...(woanders && startOrt ? { start_adresse: startOrt.label.slice(0, 200), start_lat: startOrt.lat, start_lng: startOrt.lng } : {}),
                   ...(auto.id !== standardAuto(e).id ? { auto_id: auto.id, plaetze_gesamt: auto.plaetze } : {}),
                 }),
               );

@@ -6,7 +6,7 @@ import type { Buchung, Fahrt, LatLng, Snapshot } from '@/lib/types';
 import { abfahrt, addMin, belegtSitz, km, pad, vorname } from '@/lib/logic';
 import { planeRoute, type RoutenPlan } from '@/lib/route';
 import { startZiel } from '@/lib/admin';
-import { fahrtEinstellungen } from '@/lib/fahrer';
+import { fahrtEinstellungen, hatEigenenStart } from '@/lib/fahrer';
 import { useApp } from './AppContext';
 import { RoutenKarte, type KartenHalt } from './RoutenKarte';
 import { Avatar } from './Ui';
@@ -47,6 +47,7 @@ export function RoutenAnsicht({ f, vorschau, vorschauName }: { f: Fahrt; vorscha
   const { plan, sz } = useRoutenPlan(f, vorschau);
   if (!sz) return <p className="klein leise">Die Route erscheint, sobald der Fahrer Schul- und Heimadresse eingetragen hat.</p>;
   const start = abfahrt(f);
+  const startName = hatEigenenStart(f) ? (f.start_adresse || 'Anderer Start').split(',')[0] : undefined;
   const halte: (KartenHalt & { ankunft?: Date })[] = (plan?.halte ?? []).map((h) => {
     if (h.id === vorschau?.id) return { id: h.id, pos: h.pos, name: vorschauName ?? 'Du', bild: snap!.meinBild, vorschau: true, ankunft: addMin(start, h.ankunftMin) };
     const b = snap!.buchungen.find((x) => x.id === h.id)!;
@@ -54,7 +55,7 @@ export function RoutenAnsicht({ f, vorschau, vorschauName }: { f: Fahrt; vorscha
   });
   return (
     <div className="stapel" style={{ gap: 8 }}>
-      <RoutenKarte routing={be.routing} weg={sz.weg} reihenfolge={plan?.weg ?? null} halte={halte} />
+      <RoutenKarte routing={be.routing} weg={sz.weg} reihenfolge={plan?.weg ?? null} halte={halte} startName={startName} />
       {plan && (
         <div className="klein">
           <div className="reihe" style={{ gap: 14 }}>
@@ -67,7 +68,7 @@ export function RoutenAnsicht({ f, vorschau, vorschauName }: { f: Fahrt; vorscha
           </div>
           <ol style={{ margin: '6px 0 0', paddingLeft: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 4 }}>
             <li className="reihe" style={{ gap: 8 }}>
-              <span className="leise" style={{ width: 42 }}>{uhrzeit(start)}</span> Abfahrt Schule
+              <span className="leise" style={{ width: 42 }}>{uhrzeit(start)}</span> Abfahrt {startName ?? 'Schule'}
             </li>
             {halte.map((h) => (
               <li key={h.id} className="reihe" style={{ gap: 8 }}>

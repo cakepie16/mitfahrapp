@@ -1,6 +1,6 @@
 // Aktionen des Fahrers (Admin). Die Datenbank erlaubt diese Zugriffe nur dem Admin (Row Level Security).
 import type { Backend } from './backend/types';
-import type { Auto, Buchung, Einstellungen, Fahrt, Sitz, Snapshot, StundenplanTag } from './types';
+import type { Auto, Buchung, Einstellungen, Fahrt, Ort, Sitz, Snapshot, StundenplanTag } from './types';
 import { autoListe, autoVon, standardAuto } from './auto';
 import { binFahrer, darfVerwalten, fahrtEinstellungen, istAdminFahrt } from './fahrer';
 import {
@@ -187,6 +187,26 @@ export async function fahrtVerschieben(be: Backend, snap: Snapshot, f: Fahrt, ne
     if (soll !== f.bruder_faehrt_mit && (!soll || freiePlaetze(f, snap.buchungen) > 0)) {
       await bruderSetzen(be, snap, { ...f, abfahrtszeit: neueZeit }, soll, false);
     }
+  }
+}
+
+/**
+ * „Woanders losfahren“: anderer Startort für diese Fahrt (null = wieder an der Schule).
+ * Alle Mitfahrer und die Warteliste werden benachrichtigt, Umwege und Kosten neu aufgeteilt.
+ */
+export async function fahrtStartSetzen(be: Backend, snap: Snapshot, f: Fahrt, ort: Ort | null) {
+  const patch: Partial<Fahrt> = ort
+    ? { start_adresse: ort.label.slice(0, 200), start_lat: ort.lat, start_lng: ort.lng }
+    : { start_adresse: null, start_lat: null, start_lng: null };
+  await be.aendern('fahrt', { id: f.id }, patch);
+  const neu = { ...f, ...patch };
+  const betroffen = snap.buchungen.filter((b) => b.fahrt_id === f.id && istAktiv(b));
+  const wo = ort ? ort.label : fahrtEinstellungen(snap, neu)?.treffpunkt || 'an der Schule';
+  await benachrichtigen(be, betroffen.map((b) => b.user_id), 'Anderer Treffpunkt', `Die Fahrt am ${fahrtText(f)} startet ${ort ? 'woanders' : 'wieder an der Schule'}: ${wo}.`, f.id);
+  try {
+    await kostenAktualisieren(be, { ...snap, fahrten: snap.fahrten.map((x) => (x.id === f.id ? neu : x)) }, neu, false);
+  } catch (err) {
+    console.warn('Kosten aufteilen fehlgeschlagen', err);
   }
 }
 

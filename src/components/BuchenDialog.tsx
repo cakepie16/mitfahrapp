@@ -5,7 +5,7 @@ import type { Buchung, Fahrt, Ort, ZielTyp } from '@/lib/types';
 import { datumText, hhmm, km } from '@/lib/logic';
 import { einzelUmweg } from '@/lib/route';
 import { startZiel } from '@/lib/admin';
-import { fahrtEinstellungen } from '@/lib/fahrer';
+import { fahrtEinstellungen, hatEigenenStart } from '@/lib/fahrer';
 import { AppFehler, fehlerText } from '@/lib/backend';
 import { useApp, useSnap } from './AppContext';
 import { Dialog } from './Ui';
@@ -101,7 +101,7 @@ export function BuchenDialog({ f, warteliste, schliessen, bearbeiten }: { f: Fah
     <Dialog offen titel={bearbeiten ? 'Anfrage ändern' : aufWarteliste ? 'Oh nein, voll. Ab auf die Warteliste?' : 'Mitfahren'} schliessen={schliessen}>
       <div className="stapel">
         <p className="leise" style={{ margin: 0 }}>
-          {datumText(f.datum, undefined, true)}, Abfahrt {hhmm(f.abfahrtszeit)} · {e.treffpunkt}
+          {datumText(f.datum, undefined, true)}, Abfahrt {hhmm(f.abfahrtszeit)} · {hatEigenenStart(f) ? <strong>Start: {e.treffpunkt} (nicht an der Schule)</strong> : e.treffpunkt}
         </p>
         {bearbeiten?.rueckfrage && (
           <div className="kachel hinweis">

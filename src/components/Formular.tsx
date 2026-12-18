@@ -44,7 +44,9 @@ export function AdressSuche({
       }
     }, 350);
     return () => clearTimeout(t);
-  }, [text, offen, be, nahe, wert?.label]);
+    // nur die Koordinaten zählen – ein neues Objekt mit gleichem Ort soll nicht neu suchen
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text, offen, be, nahe?.lat, nahe?.lng, wert?.label]);
 
   return (
     <div style={{ position: 'relative' }}>
